@@ -34,28 +34,33 @@ jobs:
           xcrun stapler validate "$APP"
           spctl --assess --type execute --verbose=4 "$APP"
       - name: Première ouverture (message de macOS)
+        timeout-minutes: 2
         run: |
-          open "$APP" || true
-          sleep 15
-          screencapture -x message.png || true
+          # « open » attend la réponse au message de macOS : en arrière-plan, et tout a un délai
+          open "$APP" & ouverture=$!
+          sleep 20
+          perl -e 'alarm 20; exec @ARGV' screencapture -x message.png || echo "capture impossible"
+          kill $ouverture 2>/dev/null || true
           pkill -f "$APP" || true
           pkill CoreServicesUIAgent || true
       - name: Lancement
+        timeout-minutes: 3
         run: |
           xattr -dr com.apple.quarantine "$APP" || true
-          open --stdout "$PWD/sortie.txt" --stderr "$PWD/erreurs.txt" "$APP"
+          open --stdout "$PWD/sortie.txt" --stderr "$PWD/erreurs.txt" "$APP" &
           sleep 40
-          screencapture -x fenetre.png || true
+          perl -e 'alarm 20; exec @ARGV' screencapture -x fenetre.png || echo "capture impossible"
           echo "--- processus"; pgrep -fl "$APP/Contents/MacOS" || { echo "::error::application fermée"; mort=1; }
           ps -axo args | grep -F "$APP" | grep -o -- "--type=[a-z-]*" | sort | uniq -c || true
           echo "--- sortie"; head -c 6000 sortie.txt; echo "--- erreurs"; head -c 6000 erreurs.txt
           echo "--- plantages"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i heichal && mort=1
           exit ${mort:-0}
       - name: Fermeture puis réouverture
+        timeout-minutes: 2
         run: |
           pkill -TERM -f "$APP/Contents/MacOS" || true
           sleep 5
-          open "$APP"; sleep 15
+          open "$APP" & sleep 20
           pgrep -fl "$APP/Contents/MacOS"
       # Images dans le journal : pas de stockage d'artefacts
       - name: Captures
