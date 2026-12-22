@@ -25,28 +25,15 @@ jobs:
           echo "APP=$app" >> "$GITHUB_ENV"
           defaults read "$app/Contents/Info.plist" CFBundleShortVersionString
           lipo -archs "$app/Contents/MacOS/"*
-          # Marque « venu d'Internet », comme un téléchargement par Safari
-          xattr -w com.apple.quarantine "0081;$(printf %x $(date +%s));Safari;" "$app"
       - name: Signature et notarisation
         run: |
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -dv --verbose=2 "$APP" 2>&1 | grep -E "Authority|TeamIdentifier|flags"
           xcrun stapler validate "$APP"
           spctl --assess --type execute --verbose=4 "$APP"
-      - name: Première ouverture (message de macOS)
-        timeout-minutes: 2
-        run: |
-          # « open » attend la réponse au message de macOS : en arrière-plan, et tout a un délai
-          open "$APP" & ouverture=$!
-          sleep 20
-          perl -e 'alarm 20; exec @ARGV' screencapture -x message.png || echo "capture impossible"
-          kill $ouverture 2>/dev/null || true
-          pkill -f "$APP" || true
-          pkill CoreServicesUIAgent || true
       - name: Lancement
         timeout-minutes: 3
         run: |
-          xattr -dr com.apple.quarantine "$APP" || true
           open --stdout "$PWD/sortie.txt" --stderr "$PWD/erreurs.txt" "$APP" &
           sleep 40
           perl -e 'alarm 20; exec @ARGV' screencapture -x fenetre.png || echo "capture impossible"
@@ -62,6 +49,20 @@ jobs:
           sleep 5
           open "$APP" & sleep 20
           pgrep -fl "$APP/Contents/MacOS"
+      - name: Première ouverture (message de macOS)
+        timeout-minutes: 2
+        if: always()
+        run: |
+          pkill -f "$APP/Contents/MacOS" || true; sleep 3
+          # Marque « venu d'Internet », comme un téléchargement par Safari
+          xattr -w com.apple.quarantine "0081;$(printf %x $(date +%s));Safari;" "$APP"
+          # « open » attend la réponse au message de macOS : en arrière-plan, et tout a un délai
+          open "$APP" & ouverture=$!
+          sleep 20
+          perl -e 'alarm 20; exec @ARGV' screencapture -x message.png || echo "capture impossible"
+          kill $ouverture 2>/dev/null || true
+          pkill -f "$APP" || true
+          pkill CoreServicesUIAgent || true
       # Images dans le journal : pas de stockage d'artefacts
       - name: Captures
         if: always()
