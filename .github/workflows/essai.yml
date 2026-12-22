@@ -15,6 +15,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
+      - uses: actions/checkout@v4
       - name: Téléchargement
         run: |
           sw_vers; uname -m
@@ -41,6 +42,8 @@ jobs:
           ps -axo args | grep -F "$APP" | grep -o -- "--type=[a-z-]*" | sort | uniq -c || true
           echo "--- sortie"; head -c 6000 sortie.txt; echo "--- erreurs"; head -c 6000 erreurs.txt
           echo "--- plantages"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i heichal && mort=1
+          swift fenetres.swift || mort=1
+          if [ -f "$APP/Contents/Resources/app-update.yml" ]; then cat "$APP/Contents/Resources/app-update.yml"; else echo "::warning::app-update.yml absent : pas de mise à jour automatique"; fi
           exit ${mort:-0}
       - name: Fermeture puis réouverture
         timeout-minutes: 2
