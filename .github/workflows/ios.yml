@@ -1,0 +1,32 @@
+name: iPhone et iPad
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  ios:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nom: iPhone, appareil: "iPhone 17 Pro Max" }
+          - { nom: iPad, appareil: "iPad Pro 13-inch" }
+    runs-on: macos-26
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clé à usage unique
+        run: node boite.mjs cle
+      - uses: actions/upload-artifact@v4
+        with: { name: "cle-${{ matrix.nom }}", path: publique.pem, retention-days: 1 }
+      - name: Outil d'essai
+        run: curl -sSfL -o /tmp/m.zip https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.14.0/maestro.zip && unzip -q /tmp/m.zip && ls maestro/bin
+      - name: Réception du parcours
+        run: node boite.mjs recevoir "${{ github.run_id }}-${{ matrix.nom }}"
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Parcours
+        timeout-minutes: 38
+        run: bash lancer-ios.sh
+        env: { APPAREIL: "${{ matrix.appareil }}" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "captures-${{ matrix.nom }}", path: captures, retention-days: 1 }
