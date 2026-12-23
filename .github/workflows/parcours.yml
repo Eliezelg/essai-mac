@@ -1,0 +1,36 @@
+name: Parcours et captures
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  parcours:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, puce: Apple }
+          - { os: macos-15-intel, puce: Intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clé à usage unique
+        run: node boite.mjs cle
+      - uses: actions/upload-artifact@v4
+        with: { name: "cle-${{ matrix.puce }}", path: publique.pem, retention-days: 1 }
+      - name: Logiciel publié
+        run: |
+          curl -sSfL -o app.zip "https://e-sfarim.com/telechargements/Heichal-HaSefarim-Mac-${{ matrix.puce }}.zip"
+          ditto -xk app.zip decompresse && sudo mv decompresse/*.app /Applications/
+          echo "APP=$(ls -d /Applications/Heichal*.app)" >> "$GITHUB_ENV"
+          npm install --silent --no-save playwright-core@1.65.0 @electron/asar
+      - name: Réception du parcours
+        run: node boite.mjs recevoir "${{ github.run_id }}-${{ matrix.puce }}"
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Parcours
+        timeout-minutes: 12
+        run: node prepare.cjs
+        env: { SORTIE: "${{ github.workspace }}/captures" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "captures-${{ matrix.puce }}", path: captures, retention-days: 1 }
