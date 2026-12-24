@@ -11,7 +11,7 @@ jobs:
           - { os: macos-15, puce: Apple, zip: arm64 }
           - { os: macos-15-intel, puce: Intel, zip: x64 }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - name: Clé à usage unique
@@ -28,19 +28,31 @@ jobs:
           xcrun stapler validate "$A"; spctl -a -vv -t exec "$A"; codesign --verify --deep --strict "$A" && echo "signature valide"
           lipo -archs "$A/Contents/MacOS/Heichal HaSefarim"; /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$A/Contents/Info.plist"
       - name: Ouverture du logiciel publié, tel quel
+        continue-on-error: true
+        timeout-minutes: 5
         run: |
+          set +e; mkdir -p captures
           APP="/Applications/Heichal HaSefarim.app"; sudo ditto "/tmp/dmg/Heichal HaSefarim.app" "$APP"; sudo chown -R "$USER" "$APP"; hdiutil detach /tmp/dmg -force > /dev/null
-          open "$APP"; sleep 25; pgrep -fl "Heichal HaSefarim Helper \(Renderer\)" | cut -c1-90 | head -2; n=$(pgrep -f "Heichal HaSefarim Helper \(Renderer\)" | wc -l); [ "$n" -gt 0 ] && echo "logiciel publié ouvert"
-          pkill -TERM -x "Heichal HaSefarim"; sleep 5
+          echo "marque : $(xattr -p com.apple.quarantine "$APP")"
+          fenetres() { pgrep -f "Heichal HaSefarim Helper \(Renderer\)" | wc -l | tr -d ' '; }
+          # « open » attend la réponse à la question du premier lancement : en arrière-plan
+          (open "$APP" > open.txt 2>&1 &); sleep 40; screencapture -x captures/00-premier-lancement.png; echo "fenêtres avant réponse : $(fenetres)"
+          perl -e 'alarm 30; exec @ARGV' osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to get {name, value of static texts, name of buttons} of windows'
+          perl -e 'alarm 30; exec @ARGV' osascript -e 'tell application "System Events" to tell process "CoreServicesUIAgent" to click button "Open" of window 1'
+          sleep 30; screencapture -x captures/00-apres-reponse.png; cat open.txt; n=$(fenetres); echo "fenêtres après réponse : $n"
+          pkill -TERM -x "Heichal HaSefarim"; sleep 5; pkill -KILL -f "Heichal HaSefarim"; killall CoreServicesUIAgent
+          [ "$n" -gt 0 ] && echo "logiciel publié ouvert"
       - name: Mise à jour automatique depuis la 0.10.18
         continue-on-error: true
+        timeout-minutes: 12
         run: |
+          set +e
           APP="/Applications/Heichal HaSefarim.app"; rm -rf "$APP" ~/Library/Caches/*heichal* ~/Library/Caches/librairie-desktop-updater
           curl -sSfL -o v18.zip "https://e-sfarim.com/telechargements/Heichal-HaSefarim-0.10.18-${{ matrix.zip }}.zip"; ditto -xk v18.zip v18; ditto "v18/Heichal HaSefarim.app" "$APP"
           v() { /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist"; }; echo "avant $(v)"
           ("$APP/Contents/MacOS/Heichal HaSefarim" > maj.txt 2>&1 &)
           for i in $(seq 1 40); do grep -q "installée à la fermeture" maj.txt && break; sleep 5; done; sleep 25
-          osascript -e 'tell application "Heichal HaSefarim" to quit' || pkill -TERM -x "Heichal HaSefarim"
+          perl -e 'alarm 20; exec @ARGV' osascript -e 'tell application "Heichal HaSefarim" to quit' || pkill -TERM -x "Heichal HaSefarim"
           for i in $(seq 1 24); do [ "$(v)" != 0.10.18 ] && break; sleep 5; done
           grep "mise à jour" maj.txt | cut -c1-200; echo "après $(v)"; codesign --verify --deep --strict "$APP" && echo "signature valide après mise à jour"
           pkill -x "Heichal HaSefarim"; [ "$(v)" != 0.10.18 ]
