@@ -249,7 +249,6 @@ func guetter(f uintptr) {
 			Dernier    int64
 		}
 		if err := demanderAuFiltre("GET", fmt.Sprintf("evenements?depuis=%d&attendre=%d", dernier, attendre), nil, &d); err != nil {
-			tracer("guetter : %v", err)
 			time.Sleep(2 * time.Second)
 			continue
 		}
@@ -259,11 +258,7 @@ func guetter(f uintptr) {
 			continue
 		}
 		t.ajouter(d.Evenements, time.Now())
-		titres := titresVisibles()
-		fenetre, bulle := t.examiner(titres, time.Now())
-		if len(d.Evenements) > 0 || fenetre != "" || bulle != "" {
-			tracer("evenements %+v ; titres %q ; suspects %d ; fenetre %q ; bulle %q", d.Evenements, titres, len(t.suspects), fenetre, bulle)
-		}
+		fenetre, bulle := t.examiner(titresVisibles(), time.Now())
 		if fenetre != "" {
 			_ = demanderAuFiltre("POST", "demande", map[string]string{"hote": fenetre}, nil)
 			icone.Lock()
@@ -352,16 +347,4 @@ func titresVisibles() []string {
 	tamponTitres.l = nil
 	enumWindows.Call(surFenetre(), 0)
 	return tamponTitres.l
-}
-
-// tracer écrit ce que fait le guetteur, seulement pendant un essai (FILTRE_TRACE).
-func tracer(f string, a ...any) {
-	n := os.Getenv("FILTRE_TRACE")
-	if n == "" {
-		return
-	}
-	if o, err := os.OpenFile(n, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
-		fmt.Fprintf(o, time.Now().Format("15:04:05.000 ")+f+"\n", a...)
-		o.Close()
-	}
 }

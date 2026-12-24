@@ -155,7 +155,7 @@ $null = Api POST sites @{ domaines = @('example.org'); duree = '1h' }; Ok 'débl
 $i = ((Api GET etat).sites | Where-Object nom -eq 'example.org').id; $null = Api DELETE "sites/$i"; Ok 'refermé tout de suite' (-not (Contenu $chrome $autre).Contains($marque))
 
 Etape "Fenêtre d'autorisation"
-$env:FILTRE_TRACE = "$env:TEMP\trace.txt"; $ic = Start-Process $prog icone -PassThru -RedirectStandardError "$env:TEMP\err.txt"; Start-Sleep 4
+$ic = Start-Process $prog icone -PassThru -RedirectStandardError "$env:TEMP\err.txt"; Start-Sleep 4
 function TrouverFenetre { [F]::FindWindow('FiltreWebSite', [NullString]::Value) }
 function Cliquer($f, $id) { $null = [F]::PostMessage($f, 0x0111, [IntPtr]$id, [F]::GetDlgItem($f, $id)) }
 function EssaiFenetre($nom, $lancer, $hote, $bouton, $heures) {
@@ -163,7 +163,7 @@ function EssaiFenetre($nom, $lancer, $hote, $bouton, $heures) {
   $vu = Attendre 20 { (TrouverFenetre) -ne [IntPtr]::Zero }; Start-Sleep 1; Photo "fenetre-$nom"
   Dire "titres : $(([F]::Titres() | Where-Object { $_ -match 'Chrome|Edge|Firefox|Filtre' }) -join ' | ')"
   Ok "$nom : la fenêtre s'affiche" $vu "programme de l'icône $(if ($ic.HasExited) { "arrêté, code $($ic.ExitCode)" } else { 'en marche' })"
-  if (-not $vu) { Get-Content "$env:TEMP\trace.txt" -Tail 25 | ForEach-Object { Dire $_ }; Get-Content "$env:TEMP\err.txt" | Select-Object -First 40 | ForEach-Object { Dire $_ }; return }
+  if (-not $vu) { Get-Content "$env:TEMP\err.txt" | Select-Object -First 40 | ForEach-Object { Dire $_ }; return }
   $f = TrouverFenetre; $t = [F]::Texte([F]::GetDlgItem($f, 111)); Ok "$nom : elle nomme le site" ($t -eq "$hote est fermé") $t
   Cliquer $f $bouton; Start-Sleep 1; Ok "$nom : sans code, rien ne s'ouvre" ([F]::Texte([F]::GetDlgItem($f, 113)) -ne '') ([F]::Texte([F]::GetDlgItem($f, 113)))
   $null = [F]::SendMessage([F]::GetDlgItem($f, 110), 0x000C, [IntPtr]::Zero, 'Mauvais-code'); Cliquer $f $bouton; Start-Sleep 3
@@ -185,6 +185,15 @@ EssaiFenetre 'Firefox toujours' { $script:ff = Firefox 'https://www.mozilla.org/
 Get-Process firefox, geckodriver -ErrorAction SilentlyContinue | Stop-Process -Force
 EssaiFenetre 'Chrome http' { Start-Process $chrome ($opt + "--user-data-dir=$env:TEMP\pc2" + 'http://example.net/') } 'example.net' 102 0
 Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+# Douze sites de suite, http et https, avec et sans www : la fenêtre doit venir à chaque fois, avec le bon nom.
+$i = 0; $n = 0; $lent = 0
+foreach ($u in 'http://www.w3.org', 'https://www.gnu.org', 'http://example.edu', 'https://www.debian.org', 'http://www.gutenberg.org', 'https://nodejs.org', 'http://info.cern.ch', 'https://www.python.org', 'http://www.kernel.org', 'https://www.ietf.org', 'http://neverssl.com', 'https://www.iana.org') {
+  $i++; $h = ([uri]$u).Host; $nav = @($chrome, $edge)[$i % 2]; $t = Get-Date; Start-Process $nav ($opt + "--user-data-dir=$env:TEMP\s$i" + "$u/")
+  $vu = Attendre 20 { $f = TrouverFenetre; $f -ne [IntPtr]::Zero -and [F]::Texte([F]::GetDlgItem($f, 111)) -eq "$h est fermé" }; $d = [int]((Get-Date) - $t).TotalMilliseconds
+  if ($vu) { $n++; $lent = [Math]::Max($lent, $d) } else { Dire "manquée : $u ; $([F]::Titres() -join ' | ')" }
+  Get-Process chrome, msedge -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1; $f = TrouverFenetre; if ($f -ne [IntPtr]::Zero) { Cliquer $f 2 }; Start-Sleep 1
+}
+Ok 'douze sites de suite : la fenêtre vient à chaque fois' ($n -eq 12) "$n sur 12, $lent ms au plus"
 # Une page ouverte qui appelle des morceaux bloqués ne doit pas faire surgir de fenêtre.
 $null = Api POST sites @{ domaines = @('=www.bbc.com'); duree = '1h' }
 Start-Process $chrome ($opt + "--user-data-dir=$env:TEMP\pc3" + 'https://www.bbc.com/'); Start-Sleep 14; Photo 'page-avec-morceaux-bloques'

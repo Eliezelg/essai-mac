@@ -17,7 +17,15 @@ import (
 func titreMontre(titre, hote string) bool {
 	mot, _, _ := strings.Cut(strings.TrimSpace(titre), " ")
 	mot, _, _ = strings.Cut(mot, "/")
-	return mot != "" && strings.Contains(mot, ".") && regles.NormaliserHote(mot) == hote
+	return mot != "" && strings.Contains(mot, ".") && sansWWW(regles.NormaliserHote(mot)) == sansWWW(hote)
+}
+
+// sansWWW : pour une adresse http, Chrome et Edge retirent « www. » du titre.
+func sansWWW(h string) string {
+	if r, ok := strings.CutPrefix(h, "www."); ok && strings.Contains(r, ".") {
+		return r
+	}
+	return h
 }
 
 // Titres des pages d'erreur de Firefox, dans les langues les plus probables ici.
@@ -85,7 +93,7 @@ func (t *tri) examiner(titres []string, n time.Time) (fenetre, bulle string) {
 			delete(t.proposes, h)
 		}
 	}
-	reste := t.suspects[:0]
+	var reste []suspect                         // une autre liste : celle-ci se lit par la fin, y écrire effacerait ce qui n'est pas encore lu
 	for i := len(t.suspects) - 1; i >= 0; i-- { // le plus récent d'abord
 		s := t.suspects[i]
 		switch {

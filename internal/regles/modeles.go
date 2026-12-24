@@ -33,6 +33,17 @@ var clientsGoogle = []string{
 	"=lh3.google.com", "=lh4.google.com", "=lh5.google.com", "=lh6.google.com",
 }
 
+var partages = func() *Jeu {
+	j := NouveauJeu()
+	for _, d := range joindre(connexionGoogle, clientsGoogle) {
+		j.Ouvrir(d, "Google")
+	}
+	return j
+}()
+
+// EstPartage dit si plusieurs sites, et le navigateur lui-même, utilisent cette adresse : elle ne dit pas lequel est ouvert.
+func EstPartage(hote string) bool { _, ok := partages.Chercher(hote); return ok }
+
 func joindre(listes ...[]string) []string {
 	var r []string
 	vu := map[string]bool{}

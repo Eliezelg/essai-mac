@@ -15,7 +15,7 @@ func TestTitres(t *testing.T) {
 		{"www.youtube.com - Google Chrome", "www.youtube.com", true}, {"www.youtube.com et 3 pages de plus - Profil 1 - Microsoft\u200b Edge", "www.youtube.com", true},
 		{"fr.wikipedia.org – Google Chrome", "fr.wikipedia.org", true}, {"exemple.com est fermé - Mozilla Firefox", "exemple.com", true},
 		{"YouTube - Google Chrome", "www.youtube.com", false}, {"Boîte de réception - mail.google.com", "mail.google.com", false}, {"", "a.com", false},
-		{"Filtre web", "a.com", false}, {"www.youtube.com.pirate.net - Google Chrome", "www.youtube.com", false},
+		{"Filtre web", "a.com", false}, {"w3.org - Google Chrome", "www.w3.org", true}, {"autre.w3.org - Google Chrome", "www.w3.org", false}, {"www.youtube.com.pirate.net - Google Chrome", "www.youtube.com", false},
 	} {
 		if titreMontre(c.titre, c.hote) != c.veut {
 			t.Errorf("%q / %s", c.titre, c.hote)
@@ -74,4 +74,14 @@ func TestQuandProposer(t *testing.T) {
 	verifier("Firefox", []string{"Problem loading page — Mozilla Firefox"}, "www.lemonde.fr", "")
 	x.ajouter(append(ev("a.com", "Chrome", journal.Site, false), ev("b.com", "Chrome", journal.Site, false)...), n)
 	verifier("deux à la fois", []string{"b.com - Google Chrome", "a.com - Google Chrome"}, "b.com", "")
+
+	// Le site arrive au milieu de ce que le navigateur appelle de lui-même.
+	x = tri{}
+	for _, h := range []string{"a.gstatic.com", "exemple.net", "b.gstatic.com", "c.gstatic.com", "d.gstatic.com"} {
+		x.ajouter(ev(h, "Chrome", journal.GenreDe(h), true), n)
+	}
+	verifier("au milieu des autres", []string{"exemple.net - Google Chrome"}, "exemple.net", "")
+	if len(x.suspects) != 4 || x.suspects[0].Hote != "a.gstatic.com" || x.suspects[3].Hote != "d.gstatic.com" {
+		t.Fatal(x.suspects)
+	}
 }

@@ -115,9 +115,11 @@ func (r *Relais) ServeHTTP(w http.ResponseWriter, q *http.Request) {
 	}
 	switch d.Raison {
 	case etat.ParSite:
-		r.mu.Lock()
-		r.dernier[nav] = passage{d.Par, time.Now()}
-		r.mu.Unlock()
+		if !regles.EstPartage(hote) {
+			r.mu.Lock()
+			r.dernier[nav] = passage{d.Par, time.Now()}
+			r.mu.Unlock()
+		}
 	case etat.ParApprentissage:
 		r.Moteur.Relever(hote)
 	}

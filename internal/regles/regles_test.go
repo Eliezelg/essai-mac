@@ -131,3 +131,11 @@ func TestPortee(t *testing.T) {
 		}
 	}
 }
+
+func TestEstPartage(t *testing.T) {
+	for h, v := range map[string]bool{"accounts.google.com": true, "ssl.gstatic.com": true, "claude.ai": false, "mail.google.com": false, "drive.google.com": false} {
+		if EstPartage(h) != v {
+			t.Error(h)
+		}
+	}
+}

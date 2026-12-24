@@ -70,7 +70,6 @@ func ecrire(id int, s string) {
 
 // montrerFenetre propose d'ouvrir ce site. À appeler depuis le fil des fenêtres.
 func montrerFenetre(hote string) {
-	tracer("montrer %s, en place %v %s fini %v", hote, fen.f, fen.hote, fen.fini)
 	if hote == "" {
 		return
 	}
@@ -90,7 +89,6 @@ func montrerFenetre(hote string) {
 		Entier, Ouvert bool
 	}
 	if err := demanderAuFiltre("GET", "portee?hote="+url.QueryEscape(hote), nil, &p); err != nil || p.Ouvert {
-		tracer("rien à montrer : %v %+v", err, p)
 		return
 	}
 	creerFenetre(hote, p.Nom, p.Entier)
@@ -124,8 +122,7 @@ func creerFenetre(hote, nom string, entier bool) {
 	ecranL, _, _ := getSystemMetrics.Call(0)
 	ecranH, _, _ := getSystemMetrics.Call(1)
 	x, y := (ecranL-min(l, ecranL))/2, (ecranH-min(h, ecranH))/3
-	f, _, err := createWindowEx.Call(etendu, uintptr(unsafe.Pointer(u16("FiltreWebSite"))), uintptr(unsafe.Pointer(u16("Filtre web : site fermé"))), style, x, y, l, h, 0, 0, inst, 0)
-	tracer("fenêtre créée : %v %v", f, err)
+	f, _, _ := createWindowEx.Call(etendu, uintptr(unsafe.Pointer(u16("FiltreWebSite"))), uintptr(unsafe.Pointer(u16("Filtre web : site fermé"))), style, x, y, l, h, 0, 0, inst, 0)
 	if f == 0 {
 		return
 	}
