@@ -1,10 +1,10 @@
 # Essai du filtre sur un vrai Windows, avec les vrais navigateurs. À lancer en administrateur, sur une machine jetable :
 # le filtre y est installé, attaqué, puis retiré.
-param([string]$Exe = "sortie\FiltreWeb-Installer.exe", [string]$Sortie = "resultats")
+param([string]$Msi = "sortie\FiltreWeb.msi", [string]$MsiSuivant = "sortie\FiltreWeb-suivant.msi", [string]$Sortie = "resultats")
 $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
-$Exe = (Resolve-Path $Exe).Path; New-Item -ItemType Directory -Force $Sortie | Out-Null; $Sortie = (Resolve-Path $Sortie).Path
+$Msi = (Resolve-Path $Msi).Path; $MsiSuivant = (Resolve-Path $MsiSuivant).Path; New-Item -ItemType Directory -Force $Sortie | Out-Null; $Sortie = (Resolve-Path $Sortie).Path
 $code = 'Essai-' + [guid]::NewGuid().ToString('N').Substring(0, 10); $jeton = 'a' * 48
-$prog = "$env:ProgramFiles\FiltreWeb\FiltreWeb.exe"; $donnees = "$env:ProgramData\FiltreWeb"; $tache = 'Filtre web - veille'
+$prog = "$env:ProgramFiles\FiltreWeb\FiltreWeb.exe"; $donnees = "$env:ProgramData\FiltreWeb"
 $script:session = ''; $script:echecs = 0; $script:bilan = @(); $script:images = [ordered]@{}
 
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
@@ -24,6 +24,11 @@ public static class F {
 }
 '@
 
+function MsiExec($args_) { Start-Process msiexec "$args_ /qn /norestart" -PassThru -Wait }
+# Installe le paquet, puis permet de choisir le code, comme le fait Filtre web avec l'accord de Windows.
+function PermettreCode { $h = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes($jeton))).ToLower(); Start-Process $prog "premier-code $h" -PassThru -Wait }
+function Installer { $p = MsiExec "/i `"$Msi`" /l*v `"$Sortie\installation.log`""; if ($p.ExitCode -eq 0) { $null = Attendre 20 { Repond }; $p = PermettreCode }; return $p }
+function Produit { (Get-ItemProperty HKLM:\SOFTWARE\FiltreWeb -ErrorAction SilentlyContinue).Produit }
 function Etape($t) { Write-Host "`n== $t" }
 function Ok($nom, $vrai, $detail = '') {
   $m = if ($vrai) { 'ok   ' } else { 'ECHEC'; }; if (-not $vrai) { $script:echecs++ }
@@ -73,7 +78,8 @@ function NavigateursFermes($quand) {
   Ok "$quand : Chrome n'ouvre rien" (-not (Contenu $chrome $essai).Contains($marque))
   Ok "$quand : Edge n'ouvre rien" (-not (Contenu $edge $essai).Contains($marque))
 }
-function Regles { @(Get-NetFirewallRule -DisplayName FiltreWeb -ErrorAction SilentlyContinue).Count }
+function LesRegles { Get-NetFirewallRule -Group 'Filtre web' -ErrorAction SilentlyContinue }
+function Regles { @(LesRegles).Count }
 function Politique($cle) { (Get-ItemProperty "HKLM:\SOFTWARE\Policies\$cle" -ErrorAction SilentlyContinue).ProxySettings }
 function Signaux { @((Api GET etat).alerte.historique.genre) }
 
@@ -88,23 +94,24 @@ New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Force | Out-Null; New-ItemPro
 
 Etape 'Antivirus de Windows'
 $mp = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe", "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1
-if ($mp) { $r = & $mp.FullName -Scan -ScanType 3 -File $Exe -DisableRemediation 2>&1; Dire (($r | Select-Object -Last 3) -join ' / '); Ok "Defender ne signale rien dans l'installateur" ($LASTEXITCODE -eq 0) "code $LASTEXITCODE" } else { Dire 'Defender absent' }
+if ($mp) { $r = & $mp.FullName -Scan -ScanType 3 -File $Msi -DisableRemediation 2>&1; Dire (($r | Select-Object -Last 3) -join ' / '); Ok "Defender ne signale rien dans l'installateur" ($LASTEXITCODE -eq 0) "code $LASTEXITCODE" } else { Dire 'Defender absent' }
 
 Etape 'Installation'
-$p = Start-Process $Exe "installer $jeton" -PassThru -Wait
-Ok "l'installateur se termine bien" ($p.ExitCode -eq 0) "code $($p.ExitCode) $(Get-Content $env:SystemRoot\Temp\FiltreWeb-installation.txt -ErrorAction SilentlyContinue)"
+$p = Installer
+Ok "l'installateur se termine bien" ($p.ExitCode -eq 0) "code $($p.ExitCode) $(Get-Content $env:SystemRoot\Temp\FiltreWeb.txt -ErrorAction SilentlyContinue)"
 Ok 'le service tourne' (Service)
-$t = Get-ScheduledTask $tache -ErrorAction SilentlyContinue
-Ok 'la surveillance est une tâche visible du Planificateur' ($t -and -not $t.Settings.Hidden) "$($t.State), $($t.Principal.UserId)"
+Ok 'aucune tâche planifiée' (-not (Get-ScheduledTask | Where-Object { "$($_.Actions.Execute)" -like '*FiltreWeb*' }))
+Ok 'un seul programme, en un seul exemplaire' (@(Get-ChildItem "$env:ProgramFiles\FiltreWeb*" -Recurse -Filter *.exe).Count -eq 1)
+Ok "il est dans les applications installées de Windows" ((Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$(Produit)" -ErrorAction SilentlyContinue).DisplayName -eq 'Filtre web')
 Ok 'le raccourci est sur le bureau' (Test-Path "$env:PUBLIC\Desktop\Filtre web.lnk")
 Ok "rien n'est bloqué avant le choix du code" ((Contenu $chrome $autre).Contains($marque))
 $r = Api POST installation @{ jeton = 'b' * 48; code = $code; modeles = @(); sites = @() }; Ok 'une autre page ne peut pas choisir le code' ($statut -eq 403)
-$r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @('claude', 'gmail', 'drive'); sites = @('example.com') }; $script:session = $r.session; $secours = $r.secours
+$r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @('claude', 'gmail', 'drive', 'meet'); sites = @('example.com') }; $script:session = $r.session; $secours = $r.secours
 Ok 'le code est choisi' ($statut -eq 200)
 $null = Api POST activer; Ok 'le filtre est en route' ($statut -eq 200)
 Start-Sleep 4
-Dire "règles du pare-feu : $(Regles)"; Get-NetFirewallRule -DisplayName FiltreWeb | Get-NetFirewallApplicationFilter | ForEach-Object { Dire $_.Program }
-$e = Api GET 'verification?essai=1'; $e | ForEach-Object { Ok "contrôle du filtre : $($_.nom)" ($_.etat -eq 'ok') $_.detail }
+Dire "règles du pare-feu : $(Regles)"; LesRegles | Get-NetFirewallApplicationFilter | ForEach-Object { Dire $_.Program }
+$e = Api GET verification; $e | ForEach-Object { Ok "contrôle du filtre : $($_.nom)" ($_.etat -eq 'ok') $_.detail }
 
 Etape 'Navigation'
 Ok 'Chrome ouvre un site de la liste' ((Contenu $chrome $essai).Contains($marque))
@@ -115,11 +122,11 @@ $f = Firefox $essai; Ok 'Firefox ouvre un site de la liste' ($f -like "page : $m
 $f = Firefox $autre; Ok 'Firefox bloque le reste' ($f -notlike "page : $marque*") $f
 $h = "$(& curl.exe -x http://127.0.0.1:47812 -s -m 12 -H 'Accept: text/html' http://example.org/)"; Ok 'une adresse http bloquée rend la page du filtre' ($h.Contains('example.org est ferm'))
 $h = Contenu $chrome 'http://example.org/'; Dire "la même dans Chrome : $(if ($h.Contains('example.org est ferm')) { 'page du filtre' } else { 'page d''erreur de Chrome, passé tout seul en https' })"
-foreach ($u in 'https://claude.ai/login', 'https://mail.google.com/', 'https://drive.google.com/') { $h = Contenu $chrome $u; Ok "$u répond à travers le filtre" ($h.Length -gt 3000 -and $h -notmatch 'ERR_(TUNNEL|PROXY|CONNECTION|NAME|INTERNET)') "$($h.Length) caractères, titre : $([regex]::Match($h, '<title[^>]*>([^<]*)').Groups[1].Value)" }
+foreach ($u in 'https://claude.ai/login', 'https://mail.google.com/', 'https://drive.google.com/', 'https://meet.google.com/landing') { $h = Contenu $chrome $u; Ok "$u répond à travers le filtre" ($h.Length -gt 3000 -and $h -notmatch 'ERR_(TUNNEL|PROXY|CONNECTION|NAME|INTERNET)') "$($h.Length) caractères, titre : $([regex]::Match($h, '<title[^>]*>([^<]*)').Groups[1].Value)" }
 # Ce que les adresses de Google laisseraient passer de trop : serveurs loués et stockage public. 403 : refusé par le filtre.
 function ParRelais($h) { "$(& curl.exe -x http://127.0.0.1:47812 -s -o NUL -m 12 -w '%{http_connect}' "https://$h/")" }
 foreach ($h in '4.3.2.1.bc.googleusercontent.com', 'bc.googleusercontent.com', 'storage.googleapis.com', 'us-east1-storage.googleapis.com', 'storage.europe-west4.rep.googleapis.com', 'x.notebooks.googleusercontent.com', 'translate.googleusercontent.com') { $c = ParRelais $h; Ok "fermé, chez Google : $h" ($c -eq '403') $c }
-foreach ($h in 'mail-attachment.googleusercontent.com', 'lh3.googleusercontent.com', 'drive.usercontent.google.com', 'content.googleapis.com', 'ssl.gstatic.com') { $c = ParRelais $h; Ok "ouvert, pour les pièces jointes et Drive : $h" ($c -eq '200') $c }
+foreach ($h in 'mail-attachment.googleusercontent.com', 'lh3.googleusercontent.com', 'drive.usercontent.google.com', 'content.googleapis.com', 'ssl.gstatic.com', 'meet.google.com', 'meet.turns.goog', 'workspace.turns.goog') { $c = ParRelais $h; Ok "ouvert, pour les pièces jointes, Drive et Meet : $h" ($c -eq '200') $c }
 Dire 'bloqué pendant ces visites :'; Api GET journal | ForEach-Object { Dire "  $($_.hote) [$($_.genre)] $($_.fois)x $($_.navigateurs -join ',')" }
 
 Etape 'Contournements'
@@ -252,21 +259,15 @@ $g = Get-AuthenticodeSignature $m; Ok "l'installateur vient bien de Google" ($g.
 $p = Start-Process msiexec "/i `"$m`" /qn /norestart" -PassThru -Wait; Ok 'il s''installe avec le filtre en route' ($p.ExitCode -eq 0) "code $($p.ExitCode)"
 Start-Sleep 12; $h = @(Get-ChildItem "${env:ProgramFiles(x86)}\Google\Chrome Remote Desktop", "$env:ProgramFiles\Google\Chrome Remote Desktop" -Recurse -Filter *.exe -ErrorAction SilentlyContinue)
 Dire "service : $((Get-Service chromoting -ErrorAction SilentlyContinue).Status), $($h.Count) programmes : $(($h | ForEach-Object { "$($_.Name) « $($_.VersionInfo.FileDescription) »" }) -join ', ')"
-$f = @(Get-NetFirewallRule -DisplayName FiltreWeb | Get-NetFirewallApplicationFilter).Program; Ok "le filtre ne coupe pas ses programmes d'internet" ($h.Count -gt 0 -and -not ($f | Where-Object { $_ -match 'Remote Desktop' }))
+$f = @(LesRegles | Get-NetFirewallApplicationFilter).Program; Ok "le filtre ne coupe pas ses programmes d'internet" ($h.Count -gt 0 -and -not ($f | Where-Object { $_ -match 'Remote Desktop' }))
 Dire "remotedesktop.google.com par le filtre : $((& curl.exe -x http://127.0.0.1:47812 -s -o NUL -m 12 -w '%{http_connect}' https://remotedesktop.google.com/access))"
 $null = Start-Process msiexec "/x `"$m`" /qn /norestart" -PassThru -Wait
 
 Etape 'Attaques, en administrateur'
 OuvrirSession
-Stop-Service FiltreWeb -Force -ErrorAction SilentlyContinue; Ok 'service arrêté : il repart' (Attendre 20 { (Service) -and (Repond) })
-Stop-Process -Name FiltreWeb -Force -ErrorAction SilentlyContinue; Ok 'tous les programmes du filtre tués : ils repartent' (Attendre 90 { (Service) -and (Repond) })
-Unregister-ScheduledTask $tache -Confirm:$false; Ok 'surveillance supprimée : remise' (Attendre 40 { Get-ScheduledTask $tache -ErrorAction SilentlyContinue })
-Disable-ScheduledTask $tache | Out-Null; Ok 'surveillance désactivée : remise' (Attendre 40 { (Get-ScheduledTask $tache -ErrorAction SilentlyContinue).State -in 'Running', 'Ready' })
-$null = Attendre 70 { (Get-ScheduledTask $tache).State -eq 'Running' }
-sc.exe delete FiltreWeb | Out-Null; Get-CimInstance Win32_Process -Filter "Name='FiltreWeb.exe'" | Where-Object CommandLine -like '*service*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-Ok 'service supprimé : recréé' (Attendre 90 { (Service) -and (Repond) })
-sc.exe config FiltreWeb start= disabled | Out-Null; Stop-Service FiltreWeb -Force -ErrorAction SilentlyContinue; Ok 'service désactivé : remis' (Attendre 90 { (Service) -and (Repond) })
-Remove-NetFirewallRule -DisplayName FiltreWeb; Ok 'règles du pare-feu effacées : remises' (Attendre 40 { (Regles) -gt 0 })
+Stop-Service FiltreWeb -Force -ErrorAction SilentlyContinue; NavigateursFermes 'service arrêté'; Start-Service FiltreWeb; $null = Attendre 20 { Repond }; OuvrirSession; Ok 'service arrêté à la main : noté' ((Signaux) -contains 'arret')
+Stop-Process -Name FiltreWeb -Force -ErrorAction SilentlyContinue; Ok 'programme tué : Windows relance le service' (Attendre 90 { (Service) -and (Repond) })
+Remove-NetFirewallRule -Group 'Filtre web'; Ok 'règles du pare-feu effacées : remises' (Attendre 40 { (Regles) -gt 0 })
 Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' ProxySettings; Ok 'réglage de Chrome effacé : remis' (Attendre 40 { Politique 'Google\Chrome' })
 Set-Content "$donnees\reglages.json" '{"version":1,"actif":false}'; Start-Sleep 8; Ok 'réglages modifiés : repris' ((Api GET etat).actif -and -not (Contenu $chrome $autre).Contains($marque))
 OuvrirSession; Dire "signaux notés : $((Signaux) -join ', ')"
@@ -298,12 +299,12 @@ $r = @{}
 function Tente($n, [scriptblock]$f) { try { $ErrorActionPreference = 'Stop'; & $f | Out-Null; $r[$n] = 'PASSE' } catch { $r[$n] = 'refusé' } }
 Tente 'arrêter le service' { Stop-Service FiltreWeb }
 Tente 'tuer le service' { Stop-Process -Name FiltreWeb -Force }
-Tente 'supprimer la surveillance' { Unregister-ScheduledTask 'Filtre web - veille' -Confirm:$false -ErrorAction Stop }
+Tente 'désinstaller sans le code' { $c = (Get-ItemProperty HKLM:\SOFTWARE\FiltreWeb).Produit; if ((Start-Process msiexec "/x $c /qn /norestart" -PassThru -Wait).ExitCode -ne 0) { throw 'non' } }
 Tente 'lire les réglages' { Get-Content C:\ProgramData\FiltreWeb\reglages.json }
 Tente 'écrire dans le dossier du filtre' { Set-Content C:\ProgramData\FiltreWeb\x.txt x }
 Tente 'remplacer le programme' { Set-Content 'C:\Program Files\FiltreWeb\FiltreWeb.exe' x }
 Tente 'effacer le réglage de Chrome' { Remove-ItemProperty HKLM:\SOFTWARE\Policies\Google\Chrome ProxySettings }
-Tente 'effacer les règles du pare-feu' { Remove-NetFirewallRule -DisplayName FiltreWeb -ErrorAction Stop }
+Tente 'effacer les règles du pare-feu' { Remove-NetFirewallRule -Group 'Filtre web' -ErrorAction Stop }
 Tente "changer l'heure" { Set-Date (Get-Date).AddMinutes(-1) }
 foreach ($s in 'example.com', 'example.org') { $d = "C:\commun\p-$s"; $p = Start-Process 'C:\Program Files\Google\Chrome\Application\chrome.exe' "--headless=new --disable-gpu --no-first-run --user-data-dir=$d --timeout=15000 --dump-dom https://$s/" -RedirectStandardOutput "$d.txt" -RedirectStandardError "C:\commun\$s.err" -PassThru; $null = $p.WaitForExit(40000); $r["Chrome, $s"] = if ("$(Get-Content "$d.txt" -Raw)".Contains('Example Domain')) { 'ouvert' } else { 'refusé' } }
 $r | ConvertTo-Json | Set-Content C:\commun\r.json -Encoding UTF8
@@ -312,10 +313,10 @@ $p = Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\c
 $r = Get-Content C:\commun\r.json -Raw -Encoding utf8 -ErrorAction SilentlyContinue | ConvertFrom-Json
 if ($r) { $r.PSObject.Properties | ForEach-Object { Ok "compte standard : $($_.Name)" ($_.Value -eq $(if ($_.Name -like '*example.com') { 'ouvert' } else { 'refusé' })) $_.Value } } else { Ok 'essai du compte standard' $false 'pas de réponse' }
 if ($r.'Chrome, example.com' -ne 'ouvert') { Get-Content C:\commun\example.com.err -Tail 6 -ErrorAction SilentlyContinue | ForEach-Object { Dire $_ } }
-Start-Sleep 2; OuvrirSession; Ok 'rien n''a bougé sous le compte standard' ((Service) -and (Regles) -gt 0 -and (Get-ScheduledTask $tache -ErrorAction SilentlyContinue) -and (Signaux).Count -eq $signauxAvant) "$((Signaux).Count) signaux, $signauxAvant avant"
+Start-Sleep 2; OuvrirSession; Ok 'rien n''a bougé sous le compte standard' ((Service) -and (Regles) -gt 0 -and (Signaux).Count -eq $signauxAvant) "$((Signaux).Count) signaux, $signauxAvant avant"
 
 Etape 'Tout tué, plus rien ne peut repartir'
-Unregister-ScheduledTask $tache -Confirm:$false; sc.exe failure FiltreWeb reset= 0 actions= '""' | Out-Null; sc.exe config FiltreWeb start= disabled | Out-Null
+sc.exe failure FiltreWeb reset= 0 actions= '""' | Out-Null; sc.exe config FiltreWeb start= disabled | Out-Null
 1..6 | ForEach-Object { Stop-Process -Name FiltreWeb -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400 }
 Ok 'le filtre est bien mort' (-not (Get-Process FiltreWeb -ErrorAction SilentlyContinue))
 NavigateursFermes 'filtre mort'
@@ -327,20 +328,21 @@ sc.exe config FiltreWeb start= auto | Out-Null; sc.exe start FiltreWeb | Out-Nul
 $e = Api GET etat; Ok 'réglages effacés à froid : tout reste fermé' ($e.clos -eq $true); NavigateursFermes 'réglages effacés'
 
 Etape 'Réinstallation et désinstallation'
-$p = Start-Process $Exe "installer $jeton" -PassThru -Wait; Ok "l'installateur répare" ($p.ExitCode -eq 0) "code $($p.ExitCode)"
+$p = PermettreCode; Ok 'un nouveau code peut être choisi' ($p.ExitCode -eq 0) "code $($p.ExitCode)"
 $r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @(); sites = @('example.com') }; $script:session = $r.session; $null = Api POST activer; Start-Sleep 3
 Ok 'le filtre marche de nouveau' ((Contenu $chrome $essai).Contains($marque) -and -not (Contenu $chrome $autre).Contains($marque))
-$p = Start-Process $Exe "installer $jeton" -PassThru -Wait; $script:session = ''; OuvrirSession; Ok 'installé par-dessus lui-même : code et sites gardés' ($p.ExitCode -eq 0 -and $statut -eq 200 -and (Api GET etat).actif)
+$p = MsiExec "/i `"$MsiSuivant`""; $null = Attendre 20 { Repond }; $script:session = ''; OuvrirSession; Ok 'mis à jour : code et sites gardés' ($p.ExitCode -eq 0 -and $statut -eq 200 -and (Api GET etat).actif)
+$p = MsiExec "/x $(Produit)"; Ok 'Windows ne le retire pas sans le code' ($p.ExitCode -ne 0 -and (Service)) "code $($p.ExitCode)"
 $null = Api POST desinstallation @{ code = 'mauvais-code' }; Ok 'désinstaller demande le bon code' ($statut -ne 200)
 $null = Api POST desinstallation @{ code = $code }; Ok 'désinstallation lancée avec le code' ($statut -eq 200)
-function Parti { -not (Get-Service FiltreWeb -ErrorAction SilentlyContinue) -and -not (Get-ScheduledTask $tache -ErrorAction SilentlyContinue) -and (Regles) -eq 0 -and -not (Test-Path $prog) -and -not (Test-Path $donnees) -and -not (Politique 'Google\Chrome') -and -not (Test-Path 'HKLM:\SOFTWARE\FiltreWeb') }
+function Parti { -not (Get-Service FiltreWeb -ErrorAction SilentlyContinue) -and (Regles) -eq 0 -and -not (Test-Path $prog) -and -not (Test-Path $donnees) -and -not (Politique 'Google\Chrome') -and -not (Test-Path 'HKLM:\SOFTWARE\FiltreWeb') }
 Ok 'tout est parti' (Attendre 40 { Parti })
 Dire "réglage d'Edge, perdu avec les réglages effacés à froid : '$(Politique 'Microsoft\Edge')'"
 Ok 'les navigateurs ouvrent tout de nouveau' ((Contenu $chrome $autre).Contains($marque) -and (Contenu $edge $autre).Contains($marque))
 
 Etape 'Réglage trouvé avant le filtre'
 New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Force -ErrorAction SilentlyContinue | Out-Null; New-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' ProxySettings -Value '{"ProxyMode":"direct"}' -Force | Out-Null
-$p = Start-Process $Exe "installer $jeton" -PassThru -Wait; $r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @(); sites = @('example.com') }; $secours = $r.secours; $script:session = $r.session; $null = Api POST activer; Start-Sleep 3
+$p = Installer; $r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @(); sites = @('example.com') }; $secours = $r.secours; $script:session = $r.session; $null = Api POST activer; Start-Sleep 3
 Ok 'le filtre prend la place du réglage' (-not (Contenu $edge $autre).Contains($marque))
 $null = Api POST oubli @{ secours = 'AAAA-BBBB-CCCC-DDDD'; nouveau = "$code-2" }; Ok 'un faux code de secours est refusé' ($statut -ne 200)
 $r = Api POST oubli @{ secours = $secours; nouveau = "$code-2" }; $script:session = $r.session; Ok 'le code de secours permet de choisir un nouveau code' ($statut -eq 200)
@@ -349,7 +351,7 @@ $null = Api POST desinstallation @{ code = "$code-2" }; Dire "réponse $statut";
 Ok "le réglage d'Edge d'avant est rendu" ((Politique 'Microsoft\Edge') -eq '{"ProxyMode":"direct"}') (Politique 'Microsoft\Edge')
 
 Etape 'Fichier de secours'
-$p = Start-Process $Exe "installer $jeton" -PassThru -Wait; $r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @(); sites = @('example.com') }; $script:session = $r.session; $null = Api POST activer; Start-Sleep 3
+$p = Installer; $r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @(); sites = @('example.com') }; $script:session = $r.session; $null = Api POST activer; Start-Sleep 3
 Ok 'réinstallé, le reste est bloqué' (-not (Contenu $chrome $autre).Contains($marque))
 $s = Start-Process cmd.exe "/c `"$PSScriptRoot\..\ressources\Secours.cmd`" /oui" -PassThru; $null = $s.WaitForExit(90000); Start-Sleep 5
 Ok 'Secours.cmd retire tout' (Parti); Start-Sleep 60; Ok 'rien ne revient après une minute' (Parti)

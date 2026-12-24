@@ -165,15 +165,6 @@ func TestRienSiNonVoulu(t *testing.T) {
 	}
 }
 
-func TestParefeuQuiCoupeLeLocal(t *testing.T) {
-	f, g := monter()
-	g.EssaiLocal = func() bool { return false }
-	g.Remettre()
-	if f.poses != 0 || len(f.v) == 0 || g.Verifier()[1].Etat != "attention" {
-		t.Fatal(f.poses, len(f.v), g.Verifier())
-	}
-}
-
 // Service relancé : ce qui a été retiré pendant l'arrêt est remis et signalé ; ce qui est en place n'est jamais ôté.
 func TestReprise(t *testing.T) {
 	f, g := monter()

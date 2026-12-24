@@ -155,7 +155,7 @@ func lireConfig(f string) (c Config, b []byte, err error) {
 
 // OuvrirAvecTemoin relit les réglages : le fichier principal, sinon le troisième exemplaire, sinon la copie de sûreté.
 // Seuls des réglages que le témoin reconnaît sont acceptés. Si le filtre était en route et qu'aucun ne convient, il se
-// ferme : plus aucun site ne s'ouvre dans les navigateurs, jusqu'à ce que l'installateur soit relancé.
+// ferme : plus aucun site ne s'ouvre dans les navigateurs, jusqu'à ce qu'un administrateur choisisse un nouveau code.
 func OuvrirAvecTemoin(fichier, copie string, t Temoin) (*Moteur, error) {
 	m := &Moteur{fichier: fichier, copie: copie, temoin: t, Maintenant: time.Now, entretien: regles.NouveauJeu()}
 	debut := time.Now()
@@ -357,7 +357,7 @@ func (m *Moteur) Changer(f func(*Config) error) error {
 		return fmt.Errorf("Le réglage n'a pas pu être enregistré : %w", err)
 	}
 	if !m.cfg.Code.Vide() {
-		m.clos = false // un nouveau code vient d'être choisi avec l'installateur
+		m.clos = false // un nouveau code vient d'être choisi
 	}
 	m.compiler()
 	return nil

@@ -192,6 +192,12 @@ func fenetreIcone(f, m, w, l uintptr) uintptr {
 		}
 		icone.Unlock()
 		return 0
+	case 0x0016: // fin de session, ou fermeture demandée par Windows Installer pour une mise à jour
+		if w != 0 {
+			notifier(nimRetirer)
+			postQuitMessage.Call(0)
+		}
+		return 0
 	case 0x0002: // fermeture
 		notifier(nimRetirer)
 		postQuitMessage.Call(0)
@@ -248,6 +254,10 @@ func guetter(f uintptr) {
 			Dernier    int64
 		}
 		if err := demanderAuFiltre("GET", fmt.Sprintf("evenements?depuis=%d&attendre=%d", dernier, attendre), nil, &d); err != nil {
+			if !encoreInstalle() {
+				postMessage.Call(f, 0x0010 /* WM_CLOSE */, 0, 0)
+				return
+			}
 			time.Sleep(2 * time.Second)
 			continue
 		}

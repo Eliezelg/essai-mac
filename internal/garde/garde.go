@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// NomRegle est le nom commun à toutes nos règles de pare-feu : il suffit pour les retrouver et les retirer toutes.
+// NomRegle commence le nom de toutes nos règles de pare-feu : il suffit pour les retrouver et les retirer toutes.
 const NomRegle = "FiltreWeb"
 
 // Parefeu est ce que la garde demande au pare-feu Windows.
@@ -45,9 +45,6 @@ type Garde struct {
 	LireAvant   func() Avant
 	GarderAvant func(Avant) error
 	Noter       func(format string, a ...any)
-	// EssaiLocal vérifie qu'une règle de pare-feu laisse bien un programme joindre cet ordinateur lui-même. Sur un PC
-	// où ce n'est pas le cas, nos règles couperaient les navigateurs du filtre : on s'en passe alors, et on le dit.
-	EssaiLocal func() bool
 	// Altere est appelé quand un réglage de navigateur ("navigateurs") ou une règle ("parefeu") a été retiré par
 	// quelqu'un d'autre. Il ne doit pas bloquer.
 	Altere func(quoi string)
@@ -55,7 +52,6 @@ type Garde struct {
 	Permis func(programme string) bool
 
 	mu          sync.Mutex
-	sansParefeu bool
 	vus         map[string]bool // programme → est un navigateur
 	poses       map[string]time.Time
 	relues      map[string]bool   // règles vues en place au moins une fois
@@ -105,9 +101,6 @@ func (g *Garde) Guetter() {
 }
 
 func (g *Garde) programmes(liste []string, complet bool) {
-	if g.sansParefeu {
-		return
-	}
 	if g.vus == nil {
 		g.vus, g.poses, g.refuses, g.relues = map[string]bool{}, map[string]time.Time{}, map[string]string{}, map[string]bool{}
 		g.liberes = map[string]bool{}
@@ -237,20 +230,7 @@ func (g *Garde) reprendre() {
 			g.altere("parefeu")
 		}
 	}
-	g.essayerLocal()
 	g.Tour()
-}
-
-func (g *Garde) essayerLocal() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.sansParefeu = g.EssaiLocal != nil && !g.EssaiLocal()
-	if g.sansParefeu {
-		g.noter("le pare-feu de ce PC filtre aussi les connexions locales : règles non posées")
-		if err := g.Parefeu.ToutRetirer(); err != nil {
-			g.noter("pare-feu : %v", err)
-		}
-	}
 }
 
 // Remettre efface nos règles et les repose : à la mise en route, pas de doublon ni de reste d'une installation passée.
@@ -262,7 +242,6 @@ func (g *Garde) Remettre() {
 	g.vus, g.poses, g.refuses, g.relues = nil, nil, nil, nil
 	g.dernierTour = time.Time{}
 	g.mu.Unlock()
-	g.essayerLocal()
 	g.Tour()
 }
 
@@ -338,13 +317,8 @@ func (g *Garde) Verifier() []Point {
 	} else {
 		pts = append(pts, Point{"Navigateurs branchés sur le filtre", "echec", "Réglage absent pour " + strings.Join(manque, ", ") + ". Le filtre le remet tout seul dans les 15 secondes."})
 	}
-	g.mu.Lock()
-	sans := g.sansParefeu
-	g.mu.Unlock()
 	b, err := g.Parefeu.Bloques()
 	switch {
-	case sans:
-		pts = append(pts, Point{"Accès direct fermé par le pare-feu", "attention", "Le pare-feu de ce PC coupe aussi les navigateurs du filtre lui-même, donc les règles n'ont pas été posées. Chrome, Edge, Brave et Firefox restent filtrés, mais un autre navigateur ne l'est pas."})
 	case err != nil:
 		pts = append(pts, Point{"Accès direct fermé par le pare-feu", "echec", "Les règles du pare-feu n'ont pas pu être relues."})
 	case !g.Parefeu.Actif():

@@ -28,8 +28,6 @@ type Genre string
 const (
 	Arret       Genre = "arret"
 	Coupure     Genre = "coupure"
-	Service     Genre = "service"
-	Veille      Genre = "veille"
 	Navigateurs Genre = "navigateurs"
 	Parefeu     Genre = "parefeu"
 	Reglages    Genre = "reglages"

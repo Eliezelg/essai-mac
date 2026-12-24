@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paquet d'installation Windows. Se construit avec wixl (Linux, paquet msitools) ou WiX 3 (Windows) : voir construire.sh
+     et .github/workflows/windows.yml. Windows Installer copie le programme, crée le service, les raccourcis et l'entrée
+     dans les applications installées ; le programme ne s'installe ni ne se recopie lui-même. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" UpgradeCode="5F0B7A52-3C0E-4C57-9A0B-6D1E2B9C4F31" Name="Filtre web" Version="$(var.Version)" Manufacturer="Filtre web" Language="1036" Codepage="1252">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" Languages="1036" SummaryCodepage="1252" Description="Filtre web" />
+    <Media Id="1" Cabinet="filtre.cab" EmbedCab="yes" />
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="Une version plus récente du filtre web est déjà installée." />
+
+    <Icon Id="Icone.ico" SourceFile="ressources/icone.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Icone.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- Les versions 3 s'installaient sans paquet : elles se retirent d'abord. -->
+    <Property Id="ANCIENNEVERSION">
+      <RegistrySearch Id="AncienneVersion" Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\FiltreWeb" Name="DisplayName" Type="raw" Win64="yes" />
+    </Property>
+    <Condition Message="Une ancienne version du filtre est encore là. Retire-la d'abord : clic droit sur Secours.cmd, puis Exécuter en tant qu'administrateur."><![CDATA[Installed OR NOT ANCIENNEVERSION]]></Condition>
+
+    <!-- Le retrait demande le code : le service écrit cette valeur une fois le code donné. Secours.cmd l'écrit aussi. -->
+    <Property Id="RETRAITAUTORISE">
+      <RegistrySearch Id="RetraitAutorise" Root="HKLM" Key="SOFTWARE\FiltreWeb" Name="RetraitAutorise" Type="raw" Win64="yes" />
+    </Property>
+    <Condition Message="Pour retirer le filtre, ouvre Filtre web, puis Réglages, Désinstaller le filtre, et donne ton code. Si le filtre ne répond plus ou si le code est perdu, utilise Secours.cmd."><![CDATA[NOT (REMOVE="ALL") OR RETRAITAUTORISE OR UPGRADINGPRODUCTCODE]]></Condition>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="DossierFiltre" Name="FiltreWeb">
+          <Component Id="Programme" Guid="0E7C2B1D-8A43-4B0E-9C55-2F6D7A1B3E90" Win64="yes">
+            <File Id="FiltreWebExe" Name="FiltreWeb.exe" Source="sortie/FiltreWeb.exe" KeyPath="yes" />
+            <Shortcut Id="RaccourciBureau" Directory="DesktopFolder" Name="Filtre web" Description="Sites ouverts, journal et réglages du filtre web" Target="[#FiltreWebExe]" Arguments="ouvrir" WorkingDirectory="DossierFiltre" />
+            <Shortcut Id="RaccourciMenu" Directory="ProgramMenuFolder" Name="Filtre web" Description="Sites ouverts, journal et réglages du filtre web" Target="[#FiltreWebExe]" Arguments="ouvrir" WorkingDirectory="DossierFiltre" />
+            <RegistryValue Id="Icone" Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run" Name="FiltreWeb" Type="string" Value="&quot;[#FiltreWebExe]&quot; icone" />
+            <RegistryValue Id="Produit" Root="HKLM" Key="SOFTWARE\FiltreWeb" Name="Produit" Type="string" Value="[ProductCode]" />
+            <ServiceInstall Id="Service" Name="FiltreWeb" DisplayName="Filtre web" Description="N'ouvre que les sites choisis dans les navigateurs. Les mises à jour et les autres programmes ne passent pas par lui." Type="ownProcess" Start="auto" ErrorControl="normal" Arguments="service" Vital="yes" />
+            <ServiceControl Id="MarcheService" Name="FiltreWeb" Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="DesktopFolder" Name="Bureau" />
+      <Directory Id="ProgramMenuFolder" Name="Programmes" />
+    </Directory>
+
+    <Feature Id="Complet" Level="1" Title="Filtre web">
+      <ComponentRef Id="Programme" />
+    </Feature>
+
+    <!-- Au retrait, avec les droits du système : rendre leurs réglages aux navigateurs, enlever les règles et les réglages. -->
+    <CustomAction Id="Nettoyer" FileKey="FiltreWebExe" ExeCommand="nettoyer" Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- À la fin, avec les droits ordinaires de la personne : l'icône, et la page où se choisit le code. -->
+    <CustomAction Id="Ouvrir" FileKey="FiltreWebExe" ExeCommand="ouvrir" Execute="immediate" Return="asyncNoWait" />
+    <InstallExecuteSequence>
+      <Custom Action="Nettoyer" After="DeleteServices"><![CDATA[REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE]]></Custom>
+      <Custom Action="Ouvrir" After="InstallFinalize"><![CDATA[NOT (REMOVE="ALL") AND UILevel > 2]]></Custom>
+    </InstallExecuteSequence>
+  </Product>
+</Wix>

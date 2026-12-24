@@ -5,7 +5,7 @@ Un filtre pour Windows 10 et 11 : seuls les sites choisis s'ouvrent dans les nav
 - **Fenêtre d'autorisation :** quand un site bloqué est à l'écran, une fenêtre propose de l'ouvrir pour 1 heure, 24 heures ou toujours, avec le code.
 - **Fenêtre administrateur :** avec le code, la liste de tout ce qui a été bloqué, y compris en arrière-plan, et des navigateurs coupés d'internet.
 - **Accès par internet, facultatif :** depuis un téléphone, avec un lien et le code, voir ce qui est bloqué, ouvrir et fermer des sites.
-- **Fermé en cas de panne :** si le filtre est arrêté, tué ou modifié, les navigateurs n'ont plus internet. Il redémarre tout seul.
+- **Fermé en cas de panne :** si le filtre est arrêté, tué ou modifié, les navigateurs n'ont plus internet. Windows relance le service s'il tombe en panne.
 
 ## Comment ça marche
 
@@ -14,6 +14,10 @@ Un service Windows écrit en Go tient un relais local. Les navigateurs y sont en
 Le relais voit le nom du site, jamais le contenu : aucun certificat n'est installé, rien n'est déchiffré. C'est pour cela que l'autorisation s'affiche dans une fenêtre du programme et non dans la page, pour une adresse https.
 
 Le code et le code de secours ne sont gardés que sous forme d'empreinte Argon2id, sur le PC. Rien dans cette source ne permet de les retrouver ni de s'en passer.
+
+Il s'installe par un paquet Windows ordinaire (`.msi`, `ressources/filtre.wxs`) : un programme, un service, aucune tâche planifiée. Le pare-feu se règle par son interface officielle (`INetFwPolicy2`). Pour retirer le filtre, le paquet demande que le code ait été donné ; `Secours.cmd` s'en passe.
+
+Les serveurs que Google réserve au son et à l'image de Meet restent joignables en direct par les navigateurs, pour la qualité des appels.
 
 ## L'accès par internet
 
@@ -31,6 +35,6 @@ Un administrateur du PC peut toujours retirer un programme, celui-ci compris : `
 
 ## Construire et essayer
 
-- `go test ./...`, puis `./construire.sh` (Go, et `x86_64-w64-mingw32-windres` pour l'icône).
+- `go test ./...`, puis `./construire.sh` (Go, `x86_64-w64-mingw32-windres` pour l'icône, `wixl` pour le paquet).
 - `essais/windows.ps1` installe le filtre sur un vrai Windows jetable, l'essaie avec Chrome, Edge et Firefox, l'attaque, puis le retire. Le flux « Essai sur un vrai Windows » le lance à chaque envoi sur la branche `filtre-windows`.
 - `avertisseur/` est un petit service facultatif qui prévient quelqu'un par mail quand on touche au filtre.

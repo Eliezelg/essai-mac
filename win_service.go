@@ -6,18 +6,16 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
-	"syscall"
 	"time"
 
 	"filtreweb/internal/alerte"
-	"filtreweb/internal/garde"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
 )
 
 const (
@@ -25,7 +23,6 @@ const (
 	nomAffiche   = "Filtre web"
 	cleFiltre    = `SOFTWARE\FiltreWeb`
 	nomProgramme = "FiltreWeb.exe"
-	nomSonde     = "verification.exe"
 )
 
 func dossierProgramme() string {
@@ -73,8 +70,18 @@ type service struct{}
 
 func (service) Execute(_ []string, demandes <-chan svc.ChangeRequest, etat chan<- svc.Status) (bool, uint32) {
 	etat <- svc.Status{State: svc.StartPending}
+	for _, d := range []string{dossierDonnees(), dossierCopie()} {
+		if err := preparerDossier(d); err != nil {
+			direErreur("dossier "+d, err)
+			return true, 2
+		}
+	}
 	noter, fermer := carnet(dossierDonnees())
 	defer fermer()
+	interdireRetrait() // une permission restée d'un retrait qui n'a pas abouti
+	if err := reglerReprise(); err != nil {
+		noter("reprise après une panne : %v", err)
+	}
 	ctx, arreter := context.WithCancelCause(context.Background())
 	defer arreter(arretOrdinaire)
 	fin := make(chan error, 1)
@@ -104,10 +111,13 @@ func (service) Execute(_ []string, demandes <-chan svc.ChangeRequest, etat chan<
 				}
 			case svc.Stop, svc.Shutdown:
 				etat <- svc.Status{State: svc.StopPending, WaitHint: 10000}
-				if d.Cmd == svc.Stop && !travauxEnCours() {
-					arreter(arretALaMain)
-				} else {
+				switch {
+				case d.Cmd == svc.Shutdown:
 					arreter(arretOrdinaire)
+				case installationEnCours():
+					arreter(arretInstallation)
+				default:
+					arreter(arretALaMain)
 				}
 				select {
 				case <-fin:
@@ -120,6 +130,28 @@ func (service) Execute(_ []string, demandes <-chan svc.ChangeRequest, etat chan<
 			return true, 1 // Windows relance le service
 		}
 	}
+}
+
+// reglerReprise demande à Windows de relancer le service s'il tombe en panne, comme dans l'onglet Récupération de ses
+// propriétés. Arrêté à la main, il reste arrêté.
+func reglerReprise() error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return err
+	}
+	defer m.Disconnect()
+	s, err := m.OpenService(nomService)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	relance := func(d time.Duration) mgr.RecoveryAction {
+		return mgr.RecoveryAction{Type: mgr.ServiceRestart, Delay: d}
+	}
+	if err := s.SetRecoveryActions([]mgr.RecoveryAction{relance(time.Second), relance(5 * time.Second), relance(30 * time.Second)}, 3600); err != nil {
+		return err
+	}
+	return s.SetRecoveryActionsOnNonCrashFailures(true)
 }
 
 // carnet écrit les notes techniques, 1 Mo au plus. Aucun site visité n'y figure.
@@ -143,85 +175,7 @@ func carnet(dossier string) (noter func(string, ...any), fermer func()) {
 func surWindows(noter func(string, ...any), signes <-chan alerte.Genre) systeme {
 	return systeme{
 		registre: registreWindows{}, parefeu: parefeuWindows{}, machine: machineWindows{}, programme: programmeDuPort,
-		essai:        func(port int) garde.Point { return essaiReel(port, noter) },
-		essaiLocal:   func(port int) bool { return essaiLocal(port, noter) },
-		desinstaller: lancerNettoyage,
-		copie:        fichierCopie(), temoin: temoinWindows{}, miseAJour: travauxEnCours, demarrage: demarrageOrdinateur,
-		veille: garderTache(noter), signes: signes,
+		retraitPossible: retraitPossible, desinstaller: lancerRetrait(noter),
+		copie: fichierCopie(), temoin: temoinWindows{}, demarrage: demarrageOrdinateur, signes: signes,
 	}
-}
-
-// ---- essai réel du pare-feu ----
-
-const (
-	joinsInternet = 1
-	joinsLocal    = 2
-)
-
-// sonder lance la copie d'essai du programme, celle que vise la règle d'essai, et rend ce qu'elle a pu joindre.
-func sonder(port int, quoi string) (int, error) {
-	ctx, fin := context.WithTimeout(context.Background(), 20*time.Second)
-	defer fin()
-	c := exec.CommandContext(ctx, filepath.Join(dossierProgramme(), nomSonde), "sonde", fmt.Sprint(port), quoi)
-	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	err := c.Run()
-	if c.ProcessState == nil || c.ProcessState.ExitCode() < 10 || c.ProcessState.ExitCode() > 13 {
-		return 0, fmt.Errorf("essai impossible : %v", err)
-	}
-	return c.ProcessState.ExitCode() - 10, nil
-}
-
-var unEssai sync.Mutex
-
-func sousRegle(port int, quoi string) (int, error) {
-	_ = netsh(`delete rule name="` + nomEssai + `"`)
-	defer netsh(`delete rule name="` + nomEssai + `"`)
-	if err := ajouterRegle(nomEssai, filepath.Join(dossierProgramme(), nomSonde)); err != nil {
-		return 0, err
-	}
-	return sonder(port, quoi)
-}
-
-// essaiLocal répond vrai dans le doute : seule une preuve que la règle coupe le relais fait renoncer au pare-feu.
-func essaiLocal(port int, noter func(string, ...any)) bool {
-	unEssai.Lock()
-	defer unEssai.Unlock()
-	sans, err := sonder(port, "local")
-	if err != nil || sans&joinsLocal == 0 {
-		noter("essai local non concluant : %v (%d)", err, sans)
-		return true
-	}
-	avec, err := sousRegle(port, "local")
-	if err != nil {
-		noter("essai local non concluant : %v", err)
-		return true
-	}
-	return avec&joinsLocal != 0
-}
-
-func essaiReel(port int, noter func(string, ...any)) garde.Point {
-	unEssai.Lock()
-	defer unEssai.Unlock()
-	p := garde.Point{Nom: "Essai réel du pare-feu", Etat: "attention"}
-	sans, err := sonder(port, "tout")
-	if err == nil && sans&joinsInternet == 0 {
-		p.Detail = "Essai non concluant : l'ordinateur n'a pas l'air connecté à internet."
-		return p
-	}
-	var avec int
-	if err == nil {
-		avec, err = sousRegle(port, "tout")
-	}
-	noter("essai réel : sans règle %d, avec règle %d, %v", sans, avec, err)
-	switch {
-	case err != nil:
-		p.Detail = "L'essai n'a pas pu se faire : " + err.Error()
-	case avec&joinsLocal == 0:
-		p.Etat, p.Detail = "echec", "Une règle de pare-feu coupe aussi l'accès au filtre lui-même sur ce PC."
-	case avec&joinsInternet != 0:
-		p.Etat, p.Detail = "echec", "Un programme bloqué par une règle atteint quand même internet : un autre pare-feu a sans doute pris la place de celui de Windows. Chrome, Edge, Brave et Firefox restent filtrés, mais un autre navigateur ne le serait pas."
-	default:
-		p.Etat, p.Detail = "ok", "Un programme d'essai a été bloqué vers internet et a gardé l'accès au filtre, comme prévu."
-	}
-	return p
 }

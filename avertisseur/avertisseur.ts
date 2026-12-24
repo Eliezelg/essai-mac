@@ -31,7 +31,7 @@ type Options = { dossier?: string; envoyer: (c: Courrier) => Promise<void>; cle:
 
 // Ce que la personne lit. Le PC n'envoie qu'un de ces mots, jamais de texte libre.
 const SIGNAUX: Record<string, string> = {
-  arret: "Le service du filtre a été arrêté à la main. Le filtre a essayé de redémarrer tout seul.",
+  arret: "Le service du filtre a été arrêté à la main. Les navigateurs restent fermés tant qu'il est arrêté.",
   coupure: "Le programme du filtre a été coupé de force pendant que l'ordinateur marchait. Il a redémarré.",
   service: "Le service du filtre a été supprimé ou désactivé dans Windows. Le filtre l'a remis en place.",
   veille: "La surveillance qui relance le filtre a été supprimée ou désactivée. Le filtre l'a remise en place.",
@@ -40,7 +40,7 @@ const SIGNAUX: Record<string, string> = {
   reglages: "Les fichiers du filtre ont été modifiés ou effacés en dehors du programme. Le filtre a repris sa dernière bonne copie, ou fermé les navigateurs s'il n'en avait plus.",
   secours: "Le fichier de secours a été lancé : il retire le filtre sans demander le code. Le filtre n'est sans doute plus en place.",
   desinstalle: "Le filtre a été désinstallé avec le code administrateur. Il n'est plus en place.",
-  miseajour: "L'installateur du filtre a été relancé sur l'ordinateur, par exemple pour une mise à jour.",
+  miseajour: "Le filtre a été mis à jour sur l'ordinateur.",
   codechange: "Le code administrateur du filtre a été changé.",
   codeoublie: "Un nouveau code administrateur a été choisi avec le code de secours.",
   essai: "Ceci est un essai demandé depuis le filtre. Tout va bien.",

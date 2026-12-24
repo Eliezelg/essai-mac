@@ -102,6 +102,21 @@ func TestModeles(t *testing.T) {
 	}
 }
 
+func TestMeet(t *testing.T) {
+	j := jeu("meet")
+	for _, h := range []string{"meet.google.com", "stream.meet.google.com", "meetings.googleapis.com", "hangouts.googleapis.com", "hangouts.clients6.google.com",
+		"accounts.google.com", "fonts.gstatic.com", "lh3.googleusercontent.com", "meet.turns.goog", "workspace.turns.goog"} {
+		if _, ok := j.Chercher(h); !ok {
+			t.Errorf("%s devrait être ouvert", h)
+		}
+	}
+	for _, h := range []string{"www.google.com", "play.google.com", "mail.google.com", "chat.google.com", "www.youtube.com", "storage.googleapis.com", "turns.goog"} {
+		if _, ok := j.Chercher(h); ok {
+			t.Errorf("%s devrait être fermé", h)
+		}
+	}
+}
+
 func TestModelesValides(t *testing.T) {
 	for _, m := range Modeles {
 		for _, d := range append(append([]string{}, m.Domaines...), m.Exclusions...) {

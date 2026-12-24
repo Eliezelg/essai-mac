@@ -23,35 +23,56 @@ import (
 	"filtreweb/internal/relais"
 )
 
-const version = "3.1.1"
+const version = "4.0.0"
 
 // systeme est ce qui dépend de Windows.
 type systeme struct {
-	registre     garde.Registre
-	parefeu      garde.Parefeu
-	machine      garde.Machine
-	programme    func(port int) string
-	essai        func(portRelais int) garde.Point
-	essaiLocal   func(portRelais int) bool
-	desinstaller func() error
+	registre  garde.Registre
+	parefeu   garde.Parefeu
+	machine   garde.Machine
+	programme func(port int) string
+	// retraitPossible est demandé avant tout retrait, desinstaller le lance.
+	retraitPossible func() error
+	desinstaller    func() error
 	// copie est le troisième exemplaire des réglages, temoin leur empreinte gardée ailleurs.
 	copie  string
 	temoin etat.Temoin
-	// miseAJour dit que l'installateur est en train de remplacer le programme.
-	miseAJour func() bool
 	// demarrage rend l'heure de démarrage de l'ordinateur, 0 si elle est inconnue.
 	demarrage func() int64
-	// veille remet la tâche qui relance le service, et dit si elle avait été retirée.
-	veille func() (remise bool)
 	// signes annonce la mise en veille ou l'extinction de l'ordinateur (alerte.Extinction, alerte.Presence).
 	signes <-chan alerte.Genre
 }
 
 // Causes d'arrêt, données par le service.
 var (
-	arretALaMain   = errors.New("arrêt à la main")
-	arretOrdinaire = errors.New("arrêt de l'ordinateur ou mise à jour")
+	arretALaMain      = errors.New("arrêt à la main")
+	arretInstallation = errors.New("arrêt pendant une installation de Windows Installer")
+	arretOrdinaire    = errors.New("arrêt de l'ordinateur")
 )
+
+func fichierArret(dossier string) string { return filepath.Join(dossier, "arret-installation.txt") }
+
+// signalAuDemarrage compare la version à celle de la dernière fois. Un service arrêté pendant une installation l'a sans
+// doute été pour une mise à jour ; si la version n'a pas changé, c'était un arrêt à la main.
+func signalAuDemarrage(dossier string, actif bool) alerte.Genre {
+	f := filepath.Join(dossier, "version.txt")
+	b, _ := os.ReadFile(f)
+	_, err := os.Stat(fichierArret(dossier))
+	arrete, avant := err == nil, string(b)
+	_ = os.Remove(fichierArret(dossier))
+	if avant != version {
+		_ = os.WriteFile(f, []byte(version), 0o600)
+	}
+	switch {
+	case !actif || avant == "":
+		return ""
+	case avant != version:
+		return alerte.MiseAJour
+	case arrete:
+		return alerte.Arret
+	}
+	return ""
+}
 
 // executer lance le filtre et ne rend la main qu'à l'arrêt demandé par ctx, dont la cause dit s'il est normal.
 func executer(ctx context.Context, dossier string, s systeme, noter func(string, ...any)) error {
@@ -99,15 +120,18 @@ func executer(ctx context.Context, dossier string, s systeme, noter func(string,
 	if m.Altere() {
 		signaler(alerte.Reglages)
 	}
+	if g := signalAuDemarrage(dossier, m.Lire().Actif); g != "" {
+		signaler(g)
+	}
 	if m.Clos() {
-		noter("réglages effacés ou modifiés, aucune bonne copie : tout est fermé jusqu'à ce que l'installateur soit relancé")
+		noter("réglages effacés ou modifiés, aucune bonne copie : tout est fermé jusqu'à ce qu'un nouveau code soit choisi")
 	}
 	// Le fichier « en-marche » reste si le programme a été coupé de force. Il ne compte que pour le même démarrage :
 	// une panne de courant n'est pas un signal.
 	enMarche := filepath.Join(dossier, "en-marche.txt")
 	if s.demarrage != nil {
 		b, err := os.ReadFile(enMarche)
-		if err == nil && m.Lire().Actif && (s.miseAJour == nil || !s.miseAJour()) {
+		if err == nil && m.Lire().Actif {
 			var avant int64
 			if _, err := fmt.Sscan(string(b), &avant); err == nil && avant-s.demarrage() < 60 && s.demarrage()-avant < 60 {
 				signaler(alerte.Coupure)
@@ -156,9 +180,6 @@ func executer(ctx context.Context, dossier string, s systeme, noter func(string,
 		Noter:  noter,
 		Altere: limiter(func(q string) { signaler(alerte.Genre(q)) }),
 	}
-	if s.essaiLocal != nil {
-		g.EssaiLocal = func() bool { return s.essaiLocal(portRelais) }
-	}
 
 	p := &panneau.Panneau{
 		Moteur: m, Journal: j, Version: version,
@@ -171,15 +192,11 @@ func executer(ctx context.Context, dossier string, s systeme, noter func(string,
 			_ = os.Remove(filepath.Join(dossier, "installation.txt"))
 			g.Remettre()
 		},
-		Verifier: func(essai bool) []garde.Point {
+		Verifier: func() []garde.Point {
 			if !m.Lire().Actif {
 				return []garde.Point{{Nom: "Filtre", Etat: "attention", Detail: "Le filtre n'est pas encore en route."}}
 			}
-			pts := g.Verifier()
-			if essai && s.essai != nil {
-				pts = append(pts, s.essai(portRelais))
-			}
-			return pts
+			return g.Verifier()
 		},
 		Coupes: g.Coupes, Appliquer: g.Tour,
 		Boite: boite,
@@ -195,6 +212,11 @@ func executer(ctx context.Context, dossier string, s systeme, noter func(string,
 			return time.Time{}
 		},
 		Desinstaller: func() error {
+			if s.retraitPossible != nil {
+				if err := s.retraitPossible(); err != nil {
+					return err
+				}
+			}
 			// Le code a été donné : la personne prévenue l'apprend, mais un avertisseur muet n'empêche pas de retirer le filtre.
 			if m.Lire().Alerte != nil {
 				_, _ = boite.Deposer(alerte.Desinstalle)
@@ -280,7 +302,6 @@ func executer(ctx context.Context, dossier string, s systeme, noter func(string,
 			}
 		}
 	}()
-	signerVeille := limiter(func(string) { signaler(alerte.Veille) })
 	signerReglages := limiter(func(string) { signaler(alerte.Reglages) })
 
 	entretien := time.NewTicker(5 * time.Second)
@@ -296,6 +317,9 @@ func executer(ctx context.Context, dossier string, s systeme, noter func(string,
 				signaler(alerte.Arret)
 				_ = vider(fin, "")
 			} else if !enRetrait.Load() {
+				if context.Cause(ctx) == arretInstallation {
+					_ = os.WriteFile(fichierArret(dossier), nil, 0o600)
+				}
 				_ = vider(fin, alerte.Extinction)
 			}
 			_ = su.Shutdown(fin)
@@ -314,9 +338,6 @@ func executer(ctx context.Context, dossier string, s systeme, noter func(string,
 			r.Couper()
 			if m.Controler() {
 				signerReglages("reglages")
-			}
-			if tours%3 == 0 && s.veille != nil && m.Lire().Actif && !enRetrait.Load() && s.veille() {
-				signerVeille("veille")
 			}
 			if tours++; tours%6 == 0 {
 				if err := j.Enregistrer(); err != nil {

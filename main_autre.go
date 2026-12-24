@@ -48,9 +48,6 @@ func main() {
 	defer fin()
 	f := faux{map[string]garde.Valeur{}}
 	err := executer(ctx, dossier, systeme{registre: f, parefeu: f, machine: f, programme: func(int) string { return "Chrome" },
-		essai: func(int) garde.Point {
-			return garde.Point{Nom: "Essai réel du pare-feu", Etat: "ok", Detail: "Essai simulé (mise au point)."}
-		},
 		desinstaller: func() error { return nil }}, func(f string, a ...any) { fmt.Fprintf(os.Stderr, f+"\n", a...) })
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

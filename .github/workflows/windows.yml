@@ -33,7 +33,16 @@ jobs:
       - name: Tests du serveur d'accès
         run: node --test acces/acces.test.mjs
       - name: Construction
-        run: go build -trimpath -ldflags "-s -w -H windowsgui" -o sortie/FiltreWeb-Installer.exe .
+        shell: pwsh
+        # WiX 3 est déjà sur ces machines. ICE43 et ICE57 visent les raccourcis d'un seul compte ; les nôtres sont pour tous.
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          go build -trimpath -ldflags "-s -w -H windowsgui" -o sortie/FiltreWeb.exe .
+          $version = [regex]::Match((Get-Content coeur.go -Raw), 'const version = "(.+?)"').Groups[1].Value
+          foreach ($p in @($version, 'FiltreWeb'), @('99.0.0', 'FiltreWeb-suivant')) {
+            & "$env:WIX\bin\candle.exe" -nologo -arch x64 "-dVersion=$($p[0])" -o "sortie/$($p[1]).wixobj" ressources/filtre.wxs
+            & "$env:WIX\bin\light.exe" -nologo -sice:ICE43 -sice:ICE57 -o "sortie/$($p[1]).msi" "sortie/$($p[1]).wixobj"
+          }
         env:
           CGO_ENABLED: 0
       - name: Installation, navigation, attaques et retrait

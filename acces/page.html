@@ -133,7 +133,7 @@ const ouvrir = (b, adresse, duree, ou) => agir(b, "ouvrir", { adresse, duree }, 
 const compte = (l) => { const d = l.derniere, n = l.fois; return `${n > 1 ? n + " fois, la dernière" : "Une fois,"} à ${heure(d)}${jour(d)}`; };
 function dessiner() {
   $("titre").textContent = vue.ordinateur;
-  $("sous-titre").textContent = vue.clos ? "Tout est fermé : relance l'installateur sur l'ordinateur" : !vue.actif ? "Le filtre n'est pas en route" : vue.pause_fin ? `Tout est ouvert jusqu'à ${heure(vue.pause_fin)}` : `Filtre en route, ${vue.sites.length} site${vue.sites.length > 1 ? "s" : ""} ouvert${vue.sites.length > 1 ? "s" : ""}`;
+  $("sous-titre").textContent = vue.clos ? "Tout est fermé : ouvre Filtre web sur l'ordinateur" : !vue.actif ? "Le filtre n'est pas en route" : vue.pause_fin ? `Tout est ouvert jusqu'à ${heure(vue.pause_fin)}` : `Filtre en route, ${vue.sites.length} site${vue.sites.length > 1 ? "s" : ""} ouvert${vue.sites.length > 1 ? "s" : ""}`;
   $("sites").replaceChildren(...(vue.sites.length ? vue.sites.map((s) => el("li", {}, el("div", { className: "cote" }, el("div", {}, el("strong", {}, s.nom), el("small", {}, jusque(s.fin))),
     el("button", { type: "button", className: "moyen", ariaLabel: `Fermer ${s.nom}`, onclick: async (ev) => { const b = ev.currentTarget; if (await confirmer(`Fermer ${s.nom} ?`, "Le site sera bloqué tout de suite sur l'ordinateur.", "Fermer le site")) agir(b, "fermer", { id: s.id }, `${s.nom} est fermé.`); } }, "Fermer")))) : [el("li", { className: "vide" }, "Aucun site ouvert.")]));
   const m = vue.modeles.filter((x) => !vue.sites.some((s) => s.modele === x.id));

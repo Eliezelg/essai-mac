@@ -42,14 +42,14 @@ type Panneau struct {
 	Moteur  *etat.Moteur
 	Journal *journal.Journal
 	Version string
-	// JetonInstall rend l'empreinte du jeton que l'installateur a déposé, "" s'il n'y en a pas.
+	// JetonInstall rend l'empreinte du jeton déposé avec l'accord d'un administrateur, "" s'il n'y en a pas.
 	JetonInstall func() string
 	// Apres est appelé après tout changement qui peut refermer une adresse.
 	Apres func()
 	// Activer met la protection en place après l'installation.
 	Activer func()
-	// Verifier fait le point ; essai demande l'essai réel du pare-feu.
-	Verifier func(essai bool) []garde.Point
+	// Verifier fait le point sans rien changer.
+	Verifier func() []garde.Point
 	// Boite reçoit les signaux destinés à la personne prévenue.
 	Boite *alerte.Boite
 	// Envoyer envoie tout de suite les signaux en attente, et rend l'erreur s'ils ne partent pas.
@@ -115,7 +115,7 @@ func (p *Panneau) Gestionnaire() http.Handler {
 	route("POST /api/autoriser", false, p.autoriser) // le code est dans la demande
 	route("GET /api/evenements", false, p.evenements)
 	route("GET /api/verification", false, func(q *http.Request) (any, error) {
-		return p.Verifier(q.URL.Query().Get("essai") == "1"), nil
+		return p.Verifier(), nil
 	})
 	route("POST /api/installation", false, p.installer)
 	route("POST /api/session", false, p.ouvrirSession)
@@ -377,7 +377,7 @@ func (p *Panneau) nouveauSecours(*http.Request) (any, error) {
 
 // ---- installation ----
 
-// EmpreinteJeton rend ce que l'installateur dépose sur le disque : le jeton lui-même n'y figure pas.
+// EmpreinteJeton rend ce qui est déposé sur le disque : le jeton lui-même n'y figure pas.
 func EmpreinteJeton(j string) string {
 	s := sha256.Sum256([]byte(j))
 	return hex.EncodeToString(s[:])
@@ -397,7 +397,7 @@ func (p *Panneau) installer(q *http.Request) (any, error) {
 	}
 	attendu := p.JetonInstall()
 	if attendu == "" || subtle.ConstantTimeCompare([]byte(attendu), []byte(EmpreinteJeton(d.Jeton))) != 1 {
-		return nil, &erreur{Code: http.StatusForbidden, Message: "Relance l'installateur pour choisir le code : cette page ne vient pas de lui.", Quoi: "jeton"}
+		return nil, &erreur{Code: http.StatusForbidden, Message: "Ouvre Filtre web depuis le bureau pour choisir le code : cette page ne vient pas de lui.", Quoi: "jeton"}
 	}
 	if err := coffre.VerifierForme(d.Code); err != nil {
 		return nil, err
@@ -585,7 +585,7 @@ func (p *Panneau) autoriser(q *http.Request) (any, error) {
 	}
 	c := p.Moteur.Lire()
 	if c.Code.Vide() {
-		return nil, faute("Relance d'abord l'installateur pour choisir un code.")
+		return nil, faute("Ouvre d'abord Filtre web depuis le bureau pour choisir un code.")
 	}
 	if err := p.essayer(func() bool { return c.Code.Correspond(d.Code) }, "Ce n'est pas le bon code."); err != nil {
 		return nil, err

@@ -89,6 +89,13 @@ var Modeles = []Modele{
 		}, connexionGoogle, clientsGoogle),
 		Exclusions: exclusionsGoogle,
 	},
+	{
+		// knowledge.workspace.google.com/admin/meet/prepare-your-network-for-meet-meetings-and-live-streams
+		// turns.goog : le son et l'image quand l'accès direct (voir le pare-feu) ne passe pas.
+		ID: "meet", Nom: "Google Meet", Aide: "les appels vidéo, depuis Gmail ou un lien",
+		Domaines:   joindre([]string{"meet.google.com", "=apps.google.com", "=meet.turns.goog", "=workspace.turns.goog"}, connexionGoogle, clientsGoogle),
+		Exclusions: exclusionsGoogle,
+	},
 }
 
 // ModeleParID rend le modèle demandé.

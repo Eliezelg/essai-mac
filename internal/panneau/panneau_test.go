@@ -27,7 +27,7 @@ func nouveau(t *testing.T) *banc {
 	m, _ := etat.Ouvrir(t.TempDir() + "/r.json")
 	b := &banc{t: t}
 	b.p = &Panneau{Moteur: m, Journal: journal.Ouvrir(""), JetonInstall: func() string { return EmpreinteJeton("jeton") },
-		Verifier: func(bool) []garde.Point { return nil }, Desinstaller: func() error { b.retire = true; return nil }}
+		Verifier: func() []garde.Point { return nil }, Desinstaller: func() error { b.retire = true; return nil }}
 	b.h = b.p.Gestionnaire()
 	return b
 }

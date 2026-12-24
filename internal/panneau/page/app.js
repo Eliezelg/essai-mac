@@ -133,18 +133,18 @@ function router() {
   if (!etat || document.body.dataset.vue === "secours") return;
   if (etat.clos) {
     if (jeton) { montrer("installation"); return; }
-    message("Par précaution, tout est fermé", "Les réglages du filtre ont été effacés ou modifiés en dehors du programme, et aucune bonne copie n'a été retrouvée. Relance l'installateur pour choisir de nouveau le code et les sites. Windows et ses mises à jour continuent normalement."); return;
+    message("Par précaution, tout est fermé", "Les réglages du filtre ont été effacés ou modifiés en dehors du programme, et aucune bonne copie n'a été retrouvée. Ouvre Filtre web depuis le bureau pour choisir de nouveau le code et les sites : Windows demandera l'accord d'un administrateur. Windows et ses mises à jour continuent normalement."); return;
   }
   if (!etat.installe) {
     if (jeton) { montrer("installation"); return; }
-    message("Le filtre attend son code", "Relance l'installateur pour choisir le code administrateur et les sites ouverts. En attendant, rien n'est bloqué."); return;
+    message("Le filtre attend son code", "Ouvre Filtre web depuis le bureau pour choisir le code administrateur et les sites ouverts : Windows demandera l'accord d'un administrateur. En attendant, rien n'est bloqué."); return;
   }
   if (!etat.actif) {
     message("Le filtre n'est pas encore en route", "Le code et les sites sont choisis. Rien n'est bloqué tant que tu ne l'as pas mis en route.", "Mettre le filtre en route", mettreEnRoute); return;
   }
   const [vue, detail] = location.hash.slice(1).split("/");
   montrer(["journal", "sites", "reglages"].includes(vue) ? vue : "journal");
-  if (vue === "reglages") verifier(false);
+  if (vue === "reglages") verifier();
   if (vue === "autoriser" && detail) { history.replaceState(null, "", "#journal"); proposer(decodeURIComponent(detail)); }
   if (vue === "journal" && !etat.session) $("f-entree").code.focus();
 }
@@ -345,11 +345,10 @@ $("appr-choix").addEventListener("submit", async (ev) => {
 // ---- réglages ----
 const SIGNES = { ok: "M4 12.5l5 5L20 6.5", attention: "M12 4v10M12 19v.5", echec: "M6 6l12 12M18 6L6 18" };
 const MOTS = { ok: "En ordre", attention: "À savoir", echec: "Problème" };
-async function verifier(essai) {
-  const points = await appel("GET", "verification" + (essai ? "?essai=1" : ""));
+async function verifier() {
+  const points = await appel("GET", "verification");
   $("points").replaceChildren(...points.map((p) => point(p.etat, p.nom, p.detail)));
 }
-$("essai").addEventListener("click", (ev) => occupe(ev.currentTarget, () => verifier(true).catch((e) => aviser(dire(e)))));
 $("f-code").addEventListener("submit", (ev) => {
   ev.preventDefault(); const f = ev.target; $("e-code").textContent = "";
   if (f.nouveau.value !== f.encore.value) { $("e-code").textContent = "Les deux nouveaux codes ne sont pas pareils."; return; }
@@ -379,9 +378,9 @@ $("f-retrait").addEventListener("submit", (ev) => {
 
 // ---- personne prévenue ----
 const SIGNAUX = {
-  arret: ["attention", "Service arrêté à la main, puis relancé"], coupure: ["attention", "Programme coupé de force, puis relancé"], service: ["attention", "Service supprimé ou désactivé, puis remis"],
-  veille: ["attention", "Surveillance supprimée ou désactivée, puis remise"], navigateurs: ["attention", "Réglages des navigateurs modifiés, puis remis"], parefeu: ["attention", "Règle du pare-feu retirée, puis remise"],
-  reglages: ["attention", "Fichiers du filtre modifiés ou effacés, puis repris"], miseajour: ["ok", "Installateur relancé"], codechange: ["ok", "Code administrateur changé"],
+  arret: ["attention", "Service arrêté à la main"], coupure: ["attention", "Programme coupé de force, puis relancé"],
+  navigateurs: ["attention", "Réglages des navigateurs modifiés, puis remis"], parefeu: ["attention", "Règle du pare-feu retirée, puis remise"],
+  reglages: ["attention", "Fichiers du filtre modifiés ou effacés, puis repris"], miseajour: ["ok", "Filtre mis à jour"], codechange: ["ok", "Code administrateur changé"],
   codeoublie: ["ok", "Nouveau code choisi avec le code de secours"], essai: ["ok", "Mail d'essai"], secours: ["echec", "Fichier de secours lancé"], desinstalle: ["ok", "Désinstallé avec le code"],
 };
 function point(etatPoint, nom, detail) {
