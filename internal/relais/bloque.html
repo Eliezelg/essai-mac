@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Hote}} est fermé</title>
+<style>
+:root{color-scheme:light dark;--fond:#eef1ee;--texte:#1b2b26;--doux:#51625b;--bouton:#17594a;--sur:#fff}
+@media(prefers-color-scheme:dark){:root{--fond:#131c19;--texte:#e4ebe7;--doux:#a3b4ac;--bouton:#7fd0b5;--sur:#0d1613}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--fond);color:var(--texte);font:18px/1.6 "Segoe UI",system-ui,sans-serif}
+main{max-width:34rem;padding:2rem}h1{font-size:2rem;line-height:1.2;margin:0 0 .75rem;overflow-wrap:anywhere}p{color:var(--doux);margin:0 0 1.5rem}
+a{display:inline-block;background:var(--bouton);color:var(--sur);padding:.75rem 1.25rem;border-radius:8px;text-decoration:none;font-weight:600}
+a:focus-visible{outline:3px solid var(--texte);outline-offset:3px}
+</style></head><body><main>
+<h1>{{.Hote}} est fermé</h1>
+<p>Ce site n'est pas dans la liste des sites ouverts sur cet ordinateur. L'administrateur peut l'ouvrir avec son code.</p>
+{{if .Lien}}<a href="{{.Lien}}">L'ouvrir avec le code</a>{{end}}
+</main></body></html>

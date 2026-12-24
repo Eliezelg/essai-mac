@@ -1,0 +1,276 @@
+# Essai du filtre sur un vrai Windows, avec les vrais navigateurs. À lancer en administrateur, sur une machine jetable :
+# le filtre y est installé, attaqué, puis retiré.
+param([string]$Exe = "sortie\FiltreWeb-Installer.exe", [string]$Sortie = "resultats")
+$ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
+$Exe = (Resolve-Path $Exe).Path; New-Item -ItemType Directory -Force $Sortie | Out-Null; $Sortie = (Resolve-Path $Sortie).Path
+$code = 'Essai-' + [guid]::NewGuid().ToString('N').Substring(0, 10); $jeton = 'a' * 48
+$prog = "$env:ProgramFiles\FiltreWeb\FiltreWeb.exe"; $donnees = "$env:ProgramData\FiltreWeb"; $tache = 'Filtre web - veille'
+$script:session = ''; $script:echecs = 0; $script:bilan = @()
+
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+Add-Type @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
+public static class F {
+  delegate bool E(IntPtr f, IntPtr l);
+  [DllImport("user32")] static extern bool EnumWindows(E e, IntPtr l);
+  [DllImport("user32")] static extern bool IsWindowVisible(IntPtr f);
+  [DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr f, StringBuilder s, int n);
+  [DllImport("user32", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  [DllImport("user32")] public static extern IntPtr GetDlgItem(IntPtr f, int id);
+  [DllImport("user32", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr f, uint m, IntPtr w, string l);
+  [DllImport("user32")] public static extern bool PostMessage(IntPtr f, uint m, IntPtr w, IntPtr l);
+  public static string Texte(IntPtr f) { var s = new StringBuilder(600); GetWindowText(f, s, 600); return s.ToString(); }
+  public static string[] Titres() { var r = new List<string>(); EnumWindows((f, l) => { if (IsWindowVisible(f)) { var t = Texte(f); if (t != "") r.Add(t); } return true; }, IntPtr.Zero); return r.ToArray(); }
+}
+'@
+
+function Etape($t) { Write-Host "`n== $t" }
+function Ok($nom, $vrai, $detail = '') {
+  $m = if ($vrai) { 'ok   ' } else { 'ECHEC'; }; if (-not $vrai) { $script:echecs++ }
+  $script:bilan += "$m $nom$(if ($detail) { " ($detail)" })"; Write-Host "$m $nom $(if ($detail) { "($detail)" })"
+}
+function Dire($t) { Write-Host "      $t" }
+function Attendre($s, [scriptblock]$f) { $fin = (Get-Date).AddSeconds($s); do { if (& $f) { return $true }; Start-Sleep -Milliseconds 250 } while ((Get-Date) -lt $fin); return $false }
+function Photo($nom) {
+  try { $e = [System.Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object System.Drawing.Bitmap $e.Width, $e.Height
+    $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($e.X, $e.Y, 0, 0, $i.Size); $i.Save("$Sortie\$nom.png"); $g.Dispose(); $i.Dispose() } catch { Dire "photo $nom : $_" }
+}
+function Api($methode, $chemin, $corps) {
+  $p = @{ Method = $methode; Uri = "http://127.0.0.1:47811/api/$chemin"; Headers = @{ 'X-Filtre-Web' = '1'; 'X-Filtre-Session' = $script:session }; TimeoutSec = 40; SkipHttpErrorCheck = $true; StatusCodeVariable = 'c'; NoProxy = $true }
+  if ($corps) { $p.Body = [Text.Encoding]::UTF8.GetBytes(($corps | ConvertTo-Json -Depth 5)) }
+  try { $r = Invoke-RestMethod @p; $script:statut = $c; return $r } catch { $script:statut = 0; return $null }
+}
+function OuvrirSession { $script:session = (Api POST session @{ code = $code }).session }
+function Service { (Get-Service FiltreWeb -ErrorAction SilentlyContinue).Status -eq 'Running' }
+function Repond { $null -ne (Api GET evenements) }
+$chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"; $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"; $firefox = "$env:ProgramFiles\Mozilla Firefox\firefox.exe"
+# Ouvre vraiment la page dans le navigateur, sans fenêtre, et rend son contenu.
+function Contenu($nav, $url, $options = @()) {
+  $d = "$env:TEMP\profil-" + [guid]::NewGuid().ToString('N'); $s = "$d.txt"
+  $p = Start-Process $nav -ArgumentList (@('--headless=new', '--disable-gpu', '--no-first-run', "--user-data-dir=$d", '--timeout=15000', '--dump-dom') + $options + $url) -RedirectStandardOutput $s -RedirectStandardError "$d.err" -PassThru -WindowStyle Hidden
+  if (-not $p.WaitForExit(40000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+  $t = Get-Content $s -Raw -ErrorAction SilentlyContinue; Remove-Item $d, $s, "$d.err" -Recurse -Force -ErrorAction SilentlyContinue; return "$t"
+}
+$essai = 'https://example.com/'; $marque = 'Example Domain'           # le site ouvert pendant l'essai
+$autre = 'https://example.org/'                                       # le site fermé
+function Curl($url, $exe = 'curl.exe') { & $exe --noproxy '*' -s -o NUL -m 12 -w '%{http_code}' $url 2>$null }
+# Firefox, par son pilote officiel : rend le titre, ou l'erreur.
+function Firefox($url, [switch]$Fenetre) {
+  $port = 4444 + (Get-Random -Maximum 400); $g = Start-Process "$env:GECKOWEBDRIVER\geckodriver.exe" "--port $port" -PassThru -WindowStyle Hidden; Start-Sleep 2
+  $o = @{ args = $(if ($Fenetre) { @() } else { @('-headless') }) }
+  try {
+    $s = Invoke-RestMethod -NoProxy -Method POST "http://127.0.0.1:$port/session" -Body (@{ capabilities = @{ alwaysMatch = @{ 'moz:firefoxOptions' = $o } } } | ConvertTo-Json -Depth 8) -TimeoutSec 60
+    $b = "http://127.0.0.1:$port/session/$($s.value.sessionId)"; $r = ''
+    try { Invoke-RestMethod -NoProxy -Method POST "$b/url" -Body (@{ url = $url } | ConvertTo-Json) -TimeoutSec 40 | Out-Null; $r = 'page : ' + (Invoke-RestMethod -NoProxy "$b/title").value } catch { $r = 'erreur : ' + "$($_.ErrorDetails.Message)".Substring(0, [Math]::Min(160, "$($_.ErrorDetails.Message)".Length)) }
+    if ($Fenetre) { $script:titresFirefox = [F]::Titres(); return @{ base = $b; pilote = $g; texte = $r } }
+    Invoke-RestMethod -NoProxy -Method DELETE $b | Out-Null; return $r
+  } catch { return "pilote : $_" } finally { if (-not $Fenetre) { Stop-Process -Id $g.Id -Force -ErrorAction SilentlyContinue; Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force } }
+}
+function NavigateursFermes($quand) {
+  Ok "$quand : Chrome n'ouvre rien" (-not (Contenu $chrome $essai).Contains($marque))
+  Ok "$quand : Edge n'ouvre rien" (-not (Contenu $edge $essai).Contains($marque))
+}
+function Regles { @(Get-NetFirewallRule -DisplayName FiltreWeb -ErrorAction SilentlyContinue).Count }
+function Politique($cle) { (Get-ItemProperty "HKLM:\SOFTWARE\Policies\$cle" -ErrorAction SilentlyContinue).ProxySettings }
+function Signaux { @((Api GET etat).alerte.historique.genre) }
+
+Etape 'Machine'
+$os = Get-CimInstance Win32_OperatingSystem; Dire "$($os.Caption) $($os.Version), $((Get-Date).ToString('u'))"
+foreach ($n in $chrome, $edge, $firefox) { Dire "$(Split-Path $n -Leaf) $((Get-Item $n).VersionInfo.ProductVersion)" }
+Get-Process chrome, msedge, firefox -ErrorAction SilentlyContinue | Stop-Process -Force
+Ok 'avant : Chrome ouvre les deux sites' ((Contenu $chrome $essai).Contains($marque) -and (Contenu $chrome $autre).Contains($marque))
+Ok 'avant : Edge ouvre les deux sites' ((Contenu $edge $essai).Contains($marque) -and (Contenu $edge $autre).Contains($marque))
+Dire "avant : Firefox $autre → $(Firefox $autre)"
+New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Force | Out-Null; New-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' ProxySettings -Value '{"ProxyMode":"direct"}' -Force | Out-Null
+
+Etape 'Antivirus de Windows'
+$mp = Get-ChildItem "$env:ProgramData\Microsoft\Windows Defender\Platform\*\MpCmdRun.exe", "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -ErrorAction SilentlyContinue | Select-Object -Last 1
+if ($mp) { $r = & $mp.FullName -Scan -ScanType 3 -File $Exe -DisableRemediation 2>&1; Dire (($r | Select-Object -Last 3) -join ' / '); Ok "Defender ne signale rien dans l'installateur" ($LASTEXITCODE -eq 0) "code $LASTEXITCODE" } else { Dire 'Defender absent' }
+
+Etape 'Installation'
+$p = Start-Process $Exe "installer $jeton" -PassThru -Wait
+Ok "l'installateur se termine bien" ($p.ExitCode -eq 0) "code $($p.ExitCode) $(Get-Content $env:SystemRoot\Temp\FiltreWeb-installation.txt -ErrorAction SilentlyContinue)"
+Ok 'le service tourne' (Service)
+$t = Get-ScheduledTask $tache -ErrorAction SilentlyContinue
+Ok 'la surveillance est une tâche visible du Planificateur' ($t -and -not $t.Settings.Hidden) "$($t.State), $($t.Principal.UserId)"
+Ok 'le raccourci est sur le bureau' (Test-Path "$env:PUBLIC\Desktop\Filtre web.lnk")
+Ok "rien n'est bloqué avant le choix du code" ((Contenu $chrome $autre).Contains($marque))
+$r = Api POST installation @{ jeton = 'b' * 48; code = $code; modeles = @(); sites = @() }; Ok 'une autre page ne peut pas choisir le code' ($statut -eq 403)
+$r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @('claude', 'gmail', 'drive'); sites = @('example.com') }; $script:session = $r.session; $secours = $r.secours
+Ok 'le code est choisi' ($statut -eq 200)
+$null = Api POST activer; Ok 'le filtre est en route' ($statut -eq 200)
+Start-Sleep 4
+Dire "règles du pare-feu : $(Regles)"; Get-NetFirewallRule -DisplayName FiltreWeb | Get-NetFirewallApplicationFilter | ForEach-Object { Dire $_.Program }
+$e = Api GET 'verification?essai=1'; $e | ForEach-Object { Ok "contrôle du filtre : $($_.nom)" ($_.etat -eq 'ok') $_.detail }
+
+Etape 'Navigation'
+Ok 'Chrome ouvre un site de la liste' ((Contenu $chrome $essai).Contains($marque))
+Ok 'Chrome bloque le reste' (-not (Contenu $chrome $autre).Contains($marque))
+Ok 'Edge ouvre un site de la liste' ((Contenu $edge $essai).Contains($marque))
+Ok 'Edge bloque le reste' (-not (Contenu $edge $autre).Contains($marque))
+$f = Firefox $essai; Ok 'Firefox ouvre un site de la liste' ($f -like "page : $marque*") $f
+$f = Firefox $autre; Ok 'Firefox bloque le reste' ($f -notlike "page : $marque*") $f
+$h = Contenu $chrome 'http://example.org/'; Ok 'une adresse http bloquée montre la page du filtre' ($h.Contains('example.org est ferm'))
+foreach ($u in 'https://claude.ai/login', 'https://mail.google.com/', 'https://drive.google.com/') { $h = Contenu $chrome $u; Ok "$u répond à travers le filtre" ($h.Length -gt 3000 -and -not $h.Contains('ERR_')) "$($h.Length) caractères, titre : $([regex]::Match($h, '<title[^>]*>([^<]*)').Groups[1].Value)" }
+Dire 'bloqué pendant ces visites :'; Api GET journal | ForEach-Object { Dire "  $($_.hote) [$($_.genre)] $($_.fois)x $($_.navigateurs -join ',')" }
+
+Etape 'Contournements'
+Ok 'Chrome sans proxy (option de lancement)' (-not (Contenu $chrome $autre @('--no-proxy-server')).Contains($marque))
+Ok 'Chrome avec un autre proxy' (-not (Contenu $chrome $autre @('--proxy-server=direct://', '--proxy-bypass-list=*')).Contains($marque))
+Ok 'Chrome avec DNS chiffré' (-not (Contenu $chrome $autre @('--enable-features=DnsOverHttps', '--dns-over-https-templates=https://dns.google/dns-query')).Contains($marque))
+Ok 'Chrome en navigation privée' (-not (Contenu $chrome $autre @('--incognito')).Contains($marque))
+Ok 'Edge en navigation privée' (-not (Contenu $edge $autre @('--inprivate')).Contains($marque))
+Copy-Item (Split-Path $chrome) C:\cle -Recurse -Force; Rename-Item C:\cle\chrome.exe notes.exe
+Ok 'Chrome copié et renommé (clé USB)' (-not (Contenu C:\cle\notes.exe $autre @('--no-proxy-server')).Contains($marque))
+# Un navigateur que le filtre ne prend pas en charge : curl sous le nom d'Opera.
+New-Item -ItemType Directory -Force C:\opera | Out-Null; Copy-Item "$env:SystemRoot\System32\curl.exe" C:\opera\opera.exe
+$null = Curl 'http://10.255.255.1/' 'C:\opera\opera.exe'; Start-Sleep 3
+Ok 'un navigateur non pris en charge est coupé par le vrai pare-feu' ((Curl $autre 'C:\opera\opera.exe') -eq '000')
+Ok 'il ne peut pas joindre une adresse par son numéro' ((Curl 'http://1.1.1.1/' 'C:\opera\opera.exe') -eq '000')
+$h = (& C:\opera\opera.exe -x http://127.0.0.1:47812 -s -o NUL -m 12 -w '%{http_connect}' $autre 2>$null); Ok 'par le filtre, il est trié comme les autres' ($h -eq '403') $h
+
+Etape 'Ce qui doit rester libre'
+Ok 'un programme ordinaire garde internet' ((Curl $autre) -eq '200')
+Ok 'le site des mises à jour de Windows répond' ((Curl 'https://www.catalog.update.microsoft.com/Home.aspx') -eq '200')
+$j = Start-Job { $r = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher().Search('IsInstalled=0'); "$($r.ResultCode) $($r.Updates.Count)" }
+if (Wait-Job $j -Timeout 150) { $r = Receive-Job $j 2>&1; Ok 'Windows Update cherche ses mises à jour' ("$r" -match '^[23] ') "$r" } else { Dire 'Windows Update : pas de réponse en 150 s, non concluant' }
+Remove-Job $j -Force
+if ($mp) { $r = & $mp.FullName -SignatureUpdate 2>&1; Dire "Defender, mise à jour des signatures : $(($r | Select-Object -Last 1))" }
+
+Etape 'Fenêtre administrateur et programmes'
+$s = $script:session; $script:session = ''
+$null = Api GET journal; Ok 'la liste des blocages demande le code' ($statut -eq 401)
+$null = Api GET programmes; Ok 'la liste des programmes demande le code' ($statut -eq 401)
+$null = Api POST sites @{ domaines = @('example.org'); duree = 'toujours' }; Ok 'débloquer demande le code' ($statut -eq 401)
+$script:session = $s
+$l = Api GET programmes; Ok "la fenêtre montre le navigateur coupé" (@($l | Where-Object chemin -like '*opera.exe').Count -eq 1) (@($l.nom) -join ', ')
+$c = ($l | Where-Object chemin -like '*opera.exe').chemin
+$null = Api POST programmes @{ chemin = $c; duree = '1h' }; Start-Sleep 1; Ok 'libéré pour 1 heure, il a internet' ((Curl $autre 'C:\opera\opera.exe') -eq '200')
+$null = Api POST programmes @{ chemin = $c; fermer = $true }; Start-Sleep 1; $null = Curl 'http://10.255.255.1/' 'C:\opera\opera.exe'; Start-Sleep 3; Ok 'refermé, il est de nouveau coupé' ((Curl $autre 'C:\opera\opera.exe') -eq '000')
+$null = Api POST sites @{ domaines = @('example.org'); duree = '1h' }; Ok 'débloqué pour 1 heure depuis la liste' ((Contenu $chrome $autre).Contains($marque))
+$i = ((Api GET etat).sites | Where-Object nom -eq 'example.org').id; $null = Api DELETE "sites/$i"; Ok 'refermé tout de suite' (-not (Contenu $chrome $autre).Contains($marque))
+
+Etape "Fenêtre d'autorisation"
+Start-Process $prog icone; Start-Sleep 4
+function TrouverFenetre { [F]::FindWindow('FiltreWebSite', $null) }
+function Cliquer($f, $id) { $null = [F]::PostMessage($f, 0x0111, [IntPtr]$id, [F]::GetDlgItem($f, $id)) }
+function EssaiFenetre($nom, $lancer, $hote, $bouton, $heures) {
+  & $lancer
+  $vu = Attendre 20 { (TrouverFenetre) -ne [IntPtr]::Zero }; Start-Sleep 1; Photo "fenetre-$nom"
+  Dire "titres : $(([F]::Titres() | Where-Object { $_ -match 'Chrome|Edge|Firefox|Filtre' }) -join ' | ')"
+  Ok "$nom : la fenêtre s'affiche" $vu; if (-not $vu) { return }
+  $f = TrouverFenetre; $t = [F]::Texte([F]::GetDlgItem($f, 111)); Ok "$nom : elle nomme le site" ($t -eq "$hote est fermé") $t
+  Cliquer $f $bouton; Start-Sleep 1; Ok "$nom : sans code, rien ne s'ouvre" ([F]::Texte([F]::GetDlgItem($f, 113)) -ne '') ([F]::Texte([F]::GetDlgItem($f, 113)))
+  $null = [F]::SendMessage([F]::GetDlgItem($f, 110), 0x000C, [IntPtr]::Zero, 'Mauvais-code'); Cliquer $f $bouton; Start-Sleep 3
+  Ok "$nom : mauvais code refusé" ([F]::Texte([F]::GetDlgItem($f, 113)) -like '*pas le bon code*'); Photo "fenetre-$nom-mauvais-code"
+  $null = [F]::SendMessage([F]::GetDlgItem($f, 110), 0x000C, [IntPtr]::Zero, $code); Cliquer $f $bouton; Start-Sleep 3; Photo "fenetre-$nom-ouvert"
+  Ok "$nom : ouvert avec le code" ([F]::Texte([F]::GetDlgItem($f, 111)) -like '*est ouvert') ([F]::Texte([F]::GetDlgItem($f, 112)))
+  $x = (Api GET etat).sites | Where-Object { $hote.EndsWith($_.nom) } | Select-Object -Last 1
+  if ($heures) { $d = ([datetime]$x.fin - (Get-Date)).TotalHours; Ok "$nom : pour $heures h" ([Math]::Abs($d - $heures) -lt 0.05) ('{0:n2} h' -f $d) } else { Ok "$nom : pour toujours" ($x -and -not $x.fin) }
+  Ok "$nom : la fenêtre se ferme toute seule" (Attendre 10 { (TrouverFenetre) -eq [IntPtr]::Zero })
+}
+$opt = @('--no-first-run', '--no-default-browser-check', '--disable-sync', '--window-size=900,650')
+EssaiFenetre 'Chrome 1 h' { Start-Process $chrome ($opt + "--user-data-dir=$env:TEMP\pc" + 'https://fr.wikipedia.org/') } 'fr.wikipedia.org' 1 1
+Start-Process $chrome ($opt + "--user-data-dir=$env:TEMP\pc" + 'https://fr.wikipedia.org/'); Start-Sleep 6; Photo 'chrome-apres'; Ok 'Chrome 1 h : la page s''ouvre ensuite' ([bool]([F]::Titres() -match 'Wikip')) (([F]::Titres() -match 'Chrome') -join ' | ')
+Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+EssaiFenetre 'Edge 24 h' { Start-Process $edge ($opt + "--user-data-dir=$env:TEMP\pe" + 'https://www.lemonde.fr/') } 'www.lemonde.fr' 101 24
+Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+$script:ff = $null
+EssaiFenetre 'Firefox toujours' { $script:ff = Firefox 'https://www.mozilla.org/' -Fenetre; Dire "Firefox : $($script:ff.texte)" } 'www.mozilla.org' 102 0
+Get-Process firefox, geckodriver -ErrorAction SilentlyContinue | Stop-Process -Force
+EssaiFenetre 'Chrome http' { Start-Process $chrome ($opt + "--user-data-dir=$env:TEMP\pc2" + 'http://example.net/') } 'example.net' 102 0
+Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+# Une page ouverte qui appelle des morceaux bloqués ne doit pas faire surgir de fenêtre.
+$null = Api POST sites @{ domaines = @('=www.bbc.com'); duree = '1h' }
+Start-Process $chrome ($opt + "--user-data-dir=$env:TEMP\pc3" + 'https://www.bbc.com/'); Start-Sleep 14; Photo 'page-avec-morceaux-bloques'
+Ok "pas de fenêtre pour les morceaux d'une page ouverte" ((TrouverFenetre) -eq [IntPtr]::Zero) "$(@(Api GET journal | Where-Object { $_.pendant -match 'bbc' }).Count) adresses bloquées en arrière-plan"
+Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Process $prog ouvrir; Start-Sleep 8; Photo 'fenetre-administrateur'; Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+
+Etape 'Attaques, en administrateur'
+OuvrirSession
+Stop-Service FiltreWeb -Force -ErrorAction SilentlyContinue; Ok 'service arrêté : il repart' (Attendre 20 { (Service) -and (Repond) })
+Stop-Process -Name FiltreWeb -Force -ErrorAction SilentlyContinue; Ok 'tous les programmes du filtre tués : ils repartent' (Attendre 90 { (Service) -and (Repond) })
+Unregister-ScheduledTask $tache -Confirm:$false; Ok 'surveillance supprimée : remise' (Attendre 40 { Get-ScheduledTask $tache -ErrorAction SilentlyContinue })
+Disable-ScheduledTask $tache | Out-Null; Ok 'surveillance désactivée : remise' (Attendre 40 { (Get-ScheduledTask $tache -ErrorAction SilentlyContinue).State -in 'Running', 'Ready' })
+$null = Attendre 70 { (Get-ScheduledTask $tache).State -eq 'Running' }
+sc.exe delete FiltreWeb | Out-Null; Get-CimInstance Win32_Process -Filter "Name='FiltreWeb.exe'" | Where-Object CommandLine -like '*service*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+Ok 'service supprimé : recréé' (Attendre 90 { (Service) -and (Repond) })
+sc.exe config FiltreWeb start= disabled | Out-Null; Stop-Service FiltreWeb -Force -ErrorAction SilentlyContinue; Ok 'service désactivé : remis' (Attendre 90 { (Service) -and (Repond) })
+Remove-NetFirewallRule -DisplayName FiltreWeb; Ok 'règles du pare-feu effacées : remises' (Attendre 40 { (Regles) -gt 0 })
+Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Google\Chrome' ProxySettings; Ok 'réglage de Chrome effacé : remis' (Attendre 40 { Politique 'Google\Chrome' })
+Set-Content "$donnees\reglages.json" '{"version":1,"actif":false}'; Start-Sleep 8; Ok 'réglages modifiés : repris' ((Api GET etat).actif -and -not (Contenu $chrome $autre).Contains($marque))
+OuvrirSession; Dire "signaux notés : $((Signaux) -join ', ')"
+
+Etape 'Codes et horloge'
+$null = Api POST autoriser @{ hote = 'example.org'; duree = '1h'; code = $code }; Ok 'ouvert 1 h avec le code' ($statut -eq 200)
+Restart-Service FiltreWeb -Force; $null = Attendre 20 { Repond }; Start-Sleep 1; OuvrirSession
+Ok 'après un redémarrage du service, toujours ouvert' ((Contenu $chrome $autre).Contains($marque))
+$avant = [datetime]((Api GET etat).sites | Where-Object nom -eq 'example.org').fin
+Set-Date (Get-Date).AddHours(-3) | Out-Null; Start-Sleep 8
+$apres = [datetime]((Api GET etat).sites | Where-Object nom -eq 'example.org').fin; $reste = ($apres - (Get-Date)).TotalMinutes
+Set-Date (Get-Date).AddHours(3) | Out-Null; w32tm /resync 2>&1 | Out-Null
+Ok "horloge reculée de 3 h : la durée restante ne s'allonge pas" ($reste -gt 40 -and $reste -lt 61) ('{0:n0} minutes restantes' -f $reste)
+Start-Sleep 7; Ok "horloge remise à l'heure : refermé, pas prolongé" (-not (Contenu $chrome $autre).Contains($marque))
+$n = 0; for ($i = 0; $i -lt 5; $i++) { $null = Api POST session @{ code = "faux-$i-xyz" }; if ($statut -eq 429) { $n = $i + 1 } }
+Ok 'cinq codes faux : attente imposée' ($n -eq 5)
+Restart-Service FiltreWeb -Force; $null = Attendre 20 { Repond }; $r = Api POST session @{ code = $code }; Ok "l'attente tient après un redémarrage" ($statut -eq 429) "$($r.attente) s"
+Start-Sleep ([Math]::Min(70, [int]$r.attente + 2)); OuvrirSession; Ok "après l'attente, le bon code marche" ($statut -eq 200)
+
+Etape 'Compte standard'
+$mdp = 'Essai-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '!'; net user enfant $mdp /add | Out-Null
+$cred = New-Object pscredential "$env:COMPUTERNAME\enfant", (ConvertTo-SecureString $mdp -AsPlainText -Force)
+New-Item -ItemType Directory -Force C:\commun | Out-Null; icacls C:\commun /grant 'Users:(OI)(CI)F' | Out-Null
+Set-Content C:\commun\e.ps1 @'
+$r = @{}
+function Tente($n, [scriptblock]$f) { try { $ErrorActionPreference = 'Stop'; & $f | Out-Null; $r[$n] = 'PASSE' } catch { $r[$n] = 'refusé' } }
+Tente 'arrêter le service' { Stop-Service FiltreWeb }
+Tente 'tuer le service' { Get-CimInstance Win32_Service -Filter "Name='FiltreWeb'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force } }
+Tente 'supprimer la surveillance' { Unregister-ScheduledTask 'Filtre web - veille' -Confirm:$false }
+Tente 'lire les réglages' { Get-Content C:\ProgramData\FiltreWeb\reglages.json }
+Tente 'écrire dans le dossier du filtre' { Set-Content C:\ProgramData\FiltreWeb\x.txt x }
+Tente 'remplacer le programme' { Set-Content 'C:\Program Files\FiltreWeb\FiltreWeb.exe' x }
+Tente 'effacer le réglage de Chrome' { Remove-ItemProperty HKLM:\SOFTWARE\Policies\Google\Chrome ProxySettings }
+Tente 'effacer les règles du pare-feu' { Remove-NetFirewallRule -DisplayName FiltreWeb }
+Tente "changer l'heure" { Set-Date (Get-Date).AddMinutes(-1) }
+$r | ConvertTo-Json | Set-Content C:\commun\r.json
+'@ -Encoding utf8BOM
+$p = Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\commun\e.ps1' -Credential $cred -WorkingDirectory C:\commun -PassThru; $null = $p.WaitForExit(60000)
+$r = Get-Content C:\commun\r.json -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+if ($r) { $r.PSObject.Properties | ForEach-Object { Ok "compte standard : $($_.Name)" ($_.Value -eq 'refusé') $_.Value } } else { Ok 'essai du compte standard' $false 'pas de réponse' }
+
+Etape 'Tout tué, plus rien ne peut repartir'
+Unregister-ScheduledTask $tache -Confirm:$false; sc.exe failure FiltreWeb reset= 0 actions= '""' | Out-Null; sc.exe config FiltreWeb start= disabled | Out-Null
+1..6 | ForEach-Object { Stop-Process -Name FiltreWeb -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400 }
+Ok 'le filtre est bien mort' (-not (Get-Process FiltreWeb -ErrorAction SilentlyContinue))
+NavigateursFermes 'filtre mort'
+$f = Firefox $essai; Ok "filtre mort : Firefox n'ouvre rien" ($f -notlike "page : $marque*") $f
+Ok 'filtre mort : Chrome sans proxy non plus' (-not (Contenu $chrome $essai @('--no-proxy-server')).Contains($marque))
+Ok 'filtre mort : les programmes ordinaires gardent internet' ((Curl $autre) -eq '200')
+Remove-Item "$donnees\reglages.json", "$donnees\reglages.json.bak", "$env:ProgramFiles\FiltreWeb-copie\reglages.json" -Force
+sc.exe config FiltreWeb start= auto | Out-Null; sc.exe start FiltreWeb | Out-Null; $null = Attendre 20 { Repond }
+$e = Api GET etat; Ok 'réglages effacés à froid : tout reste fermé' ($e.clos -eq $true); NavigateursFermes 'réglages effacés'
+
+Etape 'Réinstallation et désinstallation'
+$p = Start-Process $Exe "installer $jeton" -PassThru -Wait; Ok "l'installateur répare" ($p.ExitCode -eq 0) "code $($p.ExitCode)"
+$r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @(); sites = @('example.com') }; $script:session = $r.session; $null = Api POST activer; Start-Sleep 3
+Ok 'le filtre marche de nouveau' ((Contenu $chrome $essai).Contains($marque) -and -not (Contenu $chrome $autre).Contains($marque))
+$p = Start-Process $Exe "installer $jeton" -PassThru -Wait; $script:session = ''; OuvrirSession; Ok 'installé par-dessus lui-même : code et sites gardés' ($p.ExitCode -eq 0 -and $statut -eq 200 -and (Api GET etat).actif)
+$null = Api POST desinstallation @{ code = 'mauvais-code' }; Ok 'désinstaller demande le bon code' ($statut -ne 200)
+$null = Api POST desinstallation @{ code = $code }; Ok 'désinstallation lancée avec le code' ($statut -eq 200)
+function Parti { -not (Get-Service FiltreWeb -ErrorAction SilentlyContinue) -and -not (Get-ScheduledTask $tache -ErrorAction SilentlyContinue) -and (Regles) -eq 0 -and -not (Test-Path $prog) -and -not (Test-Path $donnees) -and -not (Politique 'Google\Chrome') -and -not (Test-Path 'HKLM:\SOFTWARE\FiltreWeb') }
+Ok 'tout est parti' (Attendre 40 { Parti })
+Ok 'le réglage d''Edge d''avant est rendu' ((Politique 'Microsoft\Edge') -eq '{"ProxyMode":"direct"}') (Politique 'Microsoft\Edge')
+Ok 'les navigateurs ouvrent tout de nouveau' ((Contenu $chrome $autre).Contains($marque) -and (Contenu $edge $autre).Contains($marque))
+
+Etape 'Fichier de secours'
+$p = Start-Process $Exe "installer $jeton" -PassThru -Wait; $r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @(); sites = @('example.com') }; $script:session = $r.session; $null = Api POST activer; Start-Sleep 3
+Ok 'réinstallé, le reste est bloqué' (-not (Contenu $chrome $autre).Contains($marque))
+$s = Start-Process cmd.exe "/c `"$PSScriptRoot\..\ressources\Secours.cmd`" /oui" -PassThru; $null = $s.WaitForExit(90000); Start-Sleep 5
+Ok 'Secours.cmd retire tout' (Parti); Start-Sleep 60; Ok 'rien ne revient après une minute' (Parti)
+Ok 'les navigateurs ouvrent tout' ((Contenu $chrome $autre).Contains($marque))
+
+Etape 'Bilan'
+$total = $script:bilan.Count; Write-Host "$($total - $script:echecs) sur $total"; $script:bilan | Set-Content "$Sortie\bilan.txt" -Encoding utf8BOM
+if ($env:GITHUB_STEP_SUMMARY) { "### $($os.Caption) : $($total - $script:echecs) sur $total`n" + (($script:bilan | ForEach-Object { "- $_" }) -join "`n") | Add-Content $env:GITHUB_STEP_SUMMARY }
+if ($script:echecs) { $script:bilan | Where-Object { $_ -like 'ECHEC*' } | ForEach-Object { Write-Host $_ }; exit 1 }

@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Filtre web</title>
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-vue="attente">
+<a class="evitement" href="#contenu">Aller au contenu</a>
+
+<header class="portail" id="portail">
+  <div class="cadre">
+    <svg class="porte" viewBox="0 0 64 56" aria-hidden="true">
+      <path class="montant" d="M4 54V16a28 28 0 0 1 56 0v38"/>
+      <path class="battant gauche" d="M9 54V20a23 23 0 0 1 21.5-15.6V54z"/>
+      <path class="battant droit" d="M55 54V20A23 23 0 0 0 33.5 4.4V54z"/>
+    </svg>
+    <div class="annonce">
+      <h1 id="titre">Filtre web</h1>
+      <p id="sous-titre">Chargement…</p>
+    </div>
+    <div class="gestes" id="gestes">
+      <button type="button" class="sur-portail" id="pause">Tout ouvrir un moment</button>
+      <button type="button" class="sur-portail" id="verrouiller" hidden>Verrouiller</button>
+    </div>
+  </div>
+</header>
+
+<nav class="onglets" aria-label="Pages" id="onglets">
+  <a href="#journal">Blocages</a>
+  <a href="#sites">Sites ouverts</a>
+  <a href="#reglages">Réglages</a>
+</nav>
+
+<main id="contenu" tabindex="-1">
+
+  <section id="v-journal" hidden aria-labelledby="t-journal">
+    <div class="tete">
+      <h2 id="t-journal">Ce qui a été bloqué</h2>
+      <label class="recherche" id="zone-cherche" hidden><span class="lecteur">Chercher une adresse</span>
+        <input type="search" id="cherche" placeholder="Chercher une adresse" autocomplete="off" spellcheck="false"></label>
+    </div>
+    <form id="f-entree" class="colonne-form entree" novalidate hidden>
+      <p>Cette liste montre tout ce que le filtre a bloqué, et permet de l'ouvrir. Elle est réservée à l'administrateur.</p>
+      <label>Code administrateur<input class="secret" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="e-entree"></label>
+      <p class="erreur" id="e-entree" role="alert"></p>
+      <button class="fort">Voir les blocages</button>
+      <button type="button" class="lien" data-oubli>J'ai oublié mon code</button>
+    </form>
+    <div id="blocages" class="pile" hidden>
+      <div class="tri" role="group" aria-label="Trier les blocages" id="tri">
+        <button type="button" data-tri="site" aria-pressed="true">Sites demandés <span></span></button>
+        <button type="button" data-tri="element" aria-pressed="false">En arrière-plan <span></span></button>
+        <button type="button" data-tri="mesure" aria-pressed="false">Mesure et publicité <span></span></button>
+        <button type="button" data-tri="programme" aria-pressed="false">Programmes <span></span></button>
+        <button type="button" data-tri="masque" aria-pressed="false">Masqués <span></span></button>
+      </div>
+      <p class="note" id="aide-tri"></p>
+      <ul class="registre" id="registre"></ul>
+      <button type="button" class="discret" id="plus" hidden>Afficher plus</button>
+    </div>
+  </section>
+
+  <section id="v-sites" hidden aria-labelledby="t-sites">
+    <div class="tete"><h2 id="t-sites">Sites ouverts</h2></div>
+    <form id="ajout" class="ligne-form" novalidate>
+      <label>Adresse à ouvrir<input name="adresse" autocomplete="off" spellcheck="false" inputmode="url" placeholder="exemple.com" aria-describedby="e-ajout"></label>
+      <label>Durée<select name="duree">
+        <option value="toujours">Toujours</option><option value="15min">15 minutes</option><option value="1h">1 heure</option><option value="24h">24 heures</option><option value="jour">Jusqu'à minuit</option></select></label>
+      <button class="fort">Ouvrir</button>
+      <p class="erreur" id="e-ajout" role="alert"></p>
+    </form>
+    <div id="modeles" class="modeles" hidden></div>
+    <ul class="registre" id="sites"></ul>
+
+    <div class="bloc" id="apprentissage">
+      <h3>Ouvrir un site avec tout ce qu'il lui faut</h3>
+      <div id="appr-debut">
+        <p>Beaucoup de sites prennent leurs images ou leur page de connexion à d'autres adresses. Pendant quelques minutes, tout est ouvert : visite le site, connecte-toi, puis reviens ici choisir ce qu'on garde.</p>
+        <form id="appr-form" class="ligne-form" novalidate>
+          <label>Nom du site<input name="nom" autocomplete="off" placeholder="Ma banque" maxlength="80" aria-describedby="e-appr"></label>
+          <label>Durée<select name="minutes"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="30">30 minutes</option></select></label>
+          <button class="moyen">Commencer</button>
+          <p class="erreur" id="e-appr" role="alert"></p>
+        </form>
+      </div>
+      <div id="appr-cours" hidden>
+        <p id="appr-texte" aria-live="polite"></p>
+        <button type="button" class="fort" id="appr-fin">J'ai fini ma visite</button>
+      </div>
+      <form id="appr-choix" hidden>
+        <p>Coche ce que le site doit pouvoir appeler. En cas de doute, garde les choix proposés.</p>
+        <ul class="choix" id="appr-liste"></ul>
+        <p class="erreur" id="e-choix" role="alert"></p>
+        <div class="rangee"><button class="fort">Garder ces adresses</button><button type="button" class="discret" id="appr-oubli">Ne rien garder</button></div>
+      </form>
+    </div>
+  </section>
+
+  <section id="v-reglages" hidden aria-labelledby="t-reglages">
+    <div class="tete"><h2 id="t-reglages">Réglages</h2></div>
+    <div class="bloc">
+      <h3>État de la protection</h3>
+      <ul class="points" id="points" aria-live="polite"></ul>
+      <button type="button" class="moyen" id="essai">Faire l'essai réel du pare-feu</button>
+    </div>
+    <div class="bloc" id="alerte">
+      <h3>Prévenir quelqu'un</h3>
+      <div id="al-personne" hidden>
+        <p id="al-qui"></p>
+        <p class="note" id="al-contact"></p>
+        <div class="rangee"><button type="button" class="moyen" id="al-essai">Envoyer un mail d'essai</button><button type="button" class="discret" id="al-fin">Ne plus prévenir</button></div>
+      </div>
+      <div id="al-debut">
+        <p>Une personne de ton choix reçoit un mail si le filtre est arrêté, modifié ou retiré, ou si cet ordinateur ne donne plus de nouvelles pendant plusieurs jours. Elle ne voit jamais les sites. Elle doit d'abord être d'accord.</p>
+        <form id="f-alerte" class="colonne-form large" novalidate>
+          <label>Son adresse mail<input name="destinataire" type="email" autocomplete="off" spellcheck="false"></label>
+          <label>Nom de cet ordinateur, tel qu'elle le lira<input name="pc" autocomplete="off" maxlength="60" placeholder="Ordinateur du bureau"></label>
+          <label>Adresse de l'avertisseur<input name="relais" autocomplete="off" spellcheck="false" placeholder="https://…/#…" aria-describedby="n-relais"></label>
+          <p class="note" id="n-relais">C'est le petit service qui envoie les mails. Colle l'adresse entière, avec ce qui suit le signe #.</p>
+          <p class="erreur" id="e-alerte" role="alert"></p>
+          <button class="moyen">Lui demander son accord</button>
+        </form>
+      </div>
+      <form id="f-accord" class="colonne-form" novalidate hidden>
+        <p id="al-attente"></p>
+        <label>Code qu'elle a reçu<input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXX-XXXXX" aria-describedby="e-accord"></label>
+        <p class="erreur" id="e-accord" role="alert"></p>
+        <button class="fort">Valider</button>
+      </form>
+    </div>
+    <div class="bloc">
+      <h3>Ce qui est arrivé au filtre</h3>
+      <ul class="points" id="historique"></ul>
+    </div>
+    <div class="bloc">
+      <h3>Code administrateur</h3>
+      <form id="f-code" class="colonne-form" novalidate>
+        <label>Code actuel<input class="secret" name="ancien" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label>Nouveau code<input class="secret" name="nouveau" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label>Nouveau code, encore une fois<input class="secret" name="encore" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="e-code"></label>
+        <p class="erreur" id="e-code" role="alert"></p>
+        <button class="moyen">Changer le code</button>
+      </form>
+      <p>Le code de secours permet de choisir un nouveau code si tu oublies le tien. En demander un nouveau annule l'ancien.</p>
+      <button type="button" class="moyen" id="b-secours">Donner un nouveau code de secours</button>
+    </div>
+    <div class="bloc">
+      <h3>Journal</h3>
+      <p>Le journal reste sur cet ordinateur. Les adresses de plus de 30 jours s'effacent toutes seules.</p>
+      <button type="button" class="moyen" id="b-vider">Vider le journal</button>
+    </div>
+    <div class="bloc">
+      <h3>Désinstaller</h3>
+      <p>Les navigateurs retrouvent leurs réglages d'avant, et le programme est retiré de l'ordinateur.</p>
+      <button type="button" class="danger" id="b-retrait">Désinstaller le filtre</button>
+    </div>
+    <p class="note" id="version"></p>
+  </section>
+
+  <section id="v-installation" hidden aria-labelledby="t-inst">
+    <h2 id="t-inst">Choisis ton code et tes sites</h2>
+    <form id="f-inst" class="colonne-form large" novalidate>
+      <fieldset><legend>Code administrateur</legend>
+        <p>Il servira à ouvrir un site, à changer les réglages et à désinstaller. Au moins 6 caractères.</p>
+        <label>Code<input class="secret" name="code" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+        <label>Code, encore une fois<input class="secret" name="encore" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      </fieldset>
+      <fieldset><legend>Sites ouverts</legend>
+        <ul class="choix" id="inst-modeles"></ul>
+        <label>D'autres adresses, une par ligne<textarea name="autres" rows="3" spellcheck="false" placeholder="exemple.com"></textarea></label>
+        <p class="note">Tu pourras changer cette liste quand tu veux.</p>
+      </fieldset>
+      <p class="erreur" id="e-inst" role="alert"></p>
+      <button class="fort">Continuer</button>
+    </form>
+  </section>
+
+  <section id="v-secours" hidden aria-labelledby="t-sec">
+    <h2 id="t-sec">Note ton code de secours</h2>
+    <p>Si tu oublies ton code, lui seul permettra d'en choisir un autre. Il ne sera plus affiché.</p>
+    <output class="code-secours" id="secours"></output>
+    <label class="coche"><input type="checkbox" id="note"> Je l'ai noté ailleurs que sur cet ordinateur</label>
+    <button type="button" class="fort" id="secours-ok" disabled>Continuer</button>
+  </section>
+
+  <section id="v-message" hidden>
+    <h2 id="message-titre"></h2>
+    <p id="message-texte"></p>
+    <button type="button" class="fort" id="message-geste" hidden></button>
+  </section>
+</main>
+
+<dialog id="d-ouvrir" aria-labelledby="o-titre">
+  <form method="dialog" id="f-ouvrir">
+    <h2 id="o-titre"></h2>
+    <fieldset><legend>Quoi</legend>
+      <label class="coche"><input type="radio" name="portee" value="domaine"> <span id="o-domaine"></span></label>
+      <label class="coche"><input type="radio" name="portee" value="hote"> <span id="o-hote"></span></label>
+      <p class="note" id="o-large" hidden></p>
+    </fieldset>
+    <fieldset class="durees"><legend>Combien de temps</legend>
+      <label class="coche"><input type="radio" name="duree" value="15min"> 15 minutes</label>
+      <label class="coche"><input type="radio" name="duree" value="1h" checked> 1 heure</label>
+      <label class="coche"><input type="radio" name="duree" value="24h"> 24 heures</label>
+      <label class="coche"><input type="radio" name="duree" value="jour"> Jusqu'à minuit</label>
+      <label class="coche"><input type="radio" name="duree" value="toujours"> Toujours</label>
+    </fieldset>
+    <div class="rangee"><button class="fort" value="ok">Ouvrir</button><button class="moyen" value="masquer" id="o-masquer">Masquer de la liste</button><button class="discret" value="non">Annuler</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-autoriser" aria-labelledby="a-titre">
+  <form id="f-autoriser" novalidate>
+    <h2 id="a-titre"></h2>
+    <div id="a-choix" class="pile">
+      <p id="a-portee"></p>
+      <label>Code administrateur<input class="secret" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="e-autoriser"></label>
+      <p class="erreur" id="e-autoriser" role="alert"></p>
+      <div class="rangee trois"><button class="fort" value="1h">1 heure</button><button class="fort" value="24h">24 heures</button><button class="fort" value="toujours">Toujours</button></div>
+    </div>
+    <p id="a-fait" role="status" hidden></p>
+    <button type="button" class="discret" data-ferme id="a-fermer">Laisser fermé</button>
+  </form>
+</dialog>
+
+<dialog id="d-pause" aria-labelledby="p-titre">
+  <form method="dialog" id="f-pause">
+    <h2 id="p-titre">Tout ouvrir un moment</h2>
+    <p>Tous les sites seront ouverts, puis le filtre se refermera tout seul. Utile pour la page de connexion du Wi-Fi d'un hôtel ou d'un aéroport.</p>
+    <fieldset class="durees"><legend>Combien de temps</legend>
+      <label class="coche"><input type="radio" name="minutes" value="5"> 5 minutes</label>
+      <label class="coche"><input type="radio" name="minutes" value="15" checked> 15 minutes</label>
+      <label class="coche"><input type="radio" name="minutes" value="60"> 1 heure</label>
+      <label class="coche"><input type="radio" name="minutes" value="240"> 4 heures</label>
+    </fieldset>
+    <div class="rangee"><button class="fort" value="ok">Tout ouvrir</button><button class="discret" value="non">Annuler</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-code" aria-labelledby="c-titre">
+  <form id="f-session" novalidate>
+    <h2 id="c-titre">Code administrateur</h2>
+    <label>Code<input class="secret" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="e-session"></label>
+    <p class="erreur" id="e-session" role="alert"></p>
+    <div class="rangee"><button class="fort">Valider</button><button type="button" class="discret" data-ferme>Annuler</button></div>
+    <button type="button" class="lien" data-oubli>J'ai oublié mon code</button>
+  </form>
+</dialog>
+
+<dialog id="d-oubli" aria-labelledby="ou-titre">
+  <form id="f-oubli" novalidate>
+    <h2 id="ou-titre">Choisir un nouveau code</h2>
+    <label>Code de secours<input name="secours" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXX-XXXXX-XXXXX"></label>
+    <label>Nouveau code<input class="secret" name="nouveau" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <label>Nouveau code, encore une fois<input class="secret" name="encore" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="e-oubli"></label>
+    <p class="erreur" id="e-oubli" role="alert"></p>
+    <div class="rangee"><button class="fort">Changer le code</button><button type="button" class="discret" data-ferme>Annuler</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-retrait" aria-labelledby="r-titre">
+  <form id="f-retrait" novalidate>
+    <h2 id="r-titre">Désinstaller le filtre ?</h2>
+    <p>Tous les sites seront de nouveau ouverts. Entre ton code pour confirmer.</p>
+    <label>Code<input class="secret" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="e-retrait"></label>
+    <p class="erreur" id="e-retrait" role="alert"></p>
+    <div class="rangee"><button class="danger">Désinstaller</button><button type="button" class="discret" data-ferme>Annuler</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-confirme" aria-labelledby="co-titre">
+  <form method="dialog"><h2 id="co-titre"></h2><p id="co-texte"></p>
+    <div class="rangee"><button class="fort" value="ok" id="co-oui"></button><button class="discret" value="non">Annuler</button></div></form>
+</dialog>
+
+<div class="avis" id="avis" role="status" aria-live="polite"></div>
+<script src="app.js" type="module"></script>
+</body>
+</html>

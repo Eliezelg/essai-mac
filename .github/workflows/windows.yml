@@ -1,0 +1,42 @@
+name: Essai sur un vrai Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [filtre-windows]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows
+  cancel-in-progress: true
+
+jobs:
+  essai:
+    runs-on: ${{ matrix.systeme }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        systeme: [windows-2025, windows-2022]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Tests du code
+        run: go test ./...
+      - name: Construction
+        run: go build -trimpath -ldflags "-s -w -H windowsgui" -o sortie/FiltreWeb-Installer.exe .
+        env:
+          CGO_ENABLED: 0
+      - name: Installation, navigation, attaques et retrait
+        shell: pwsh
+        run: ./essais/windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: resultats-${{ matrix.systeme }}
+          path: resultats
+          retention-days: 14
