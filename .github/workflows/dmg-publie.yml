@@ -60,13 +60,17 @@ jobs:
         run: |
           APP="/Applications/Heichal HaSefarim.app"; rm -rf "$APP" ~/Library/Application\ Support/*eichal* ~/Library/Application\ Support/librairie-desktop
           hdiutil attach -nobrowse -readonly -mountpoint /tmp/dmg Mac.dmg > /dev/null; ditto "/tmp/dmg/Heichal HaSefarim.app" "$APP"; hdiutil detach /tmp/dmg -force > /dev/null; xattr -cr "$APP"
+          # Clé rangée par le vrai logiciel : la copie, signée autrement, ferait ouvrir une fenêtre de mot de passe
+          security dump-keychain 2>/dev/null | grep -o '"svce"<blob>="[^"]*Safe Storage"' | cut -d'"' -f4 | sort -u | while read -r c; do echo "trousseau : $c"; security delete-generic-password -s "$c" > /dev/null 2>&1 && echo "  retirée"; done
           echo "APP=$APP" >> "$GITHUB_ENV"; npm install --silent --no-save playwright-core@1.65.0 @electron/asar
       - name: Réception du parcours
         run: node boite.mjs recevoir "${{ github.run_id }}-${{ matrix.puce }}"
         env: { GITHUB_TOKEN: "${{ github.token }}" }
       - name: Parcours
         timeout-minutes: 12
-        run: node prepare.cjs
+        run: |
+          mkdir -p captures; (sleep 60; screencapture -x captures/00-ecran-parcours.png) &
+          node prepare.cjs
         env: { SORTIE: "${{ github.workspace }}/captures" }
       - uses: actions/upload-artifact@v4
         if: always()
