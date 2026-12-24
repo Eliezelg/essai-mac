@@ -1,0 +1,61 @@
+name: Dmg publié
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  parcours:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, puce: Apple, zip: arm64 }
+          - { os: macos-15-intel, puce: Intel, zip: x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clé à usage unique
+        run: node boite.mjs cle
+      - uses: actions/upload-artifact@v4
+        with: { name: "cle-${{ matrix.puce }}", path: publique.pem, retention-days: 1 }
+      - name: Contrôle Apple du fichier publié
+        run: |
+          curl -sSfL -o Mac.dmg "https://e-sfarim.com/telechargements/Heichal-HaSefarim-Mac.dmg"; ls -l Mac.dmg; hdiutil verify -quiet Mac.dmg && echo "dmg intact"
+          # Marque de fichier téléchargé, comme le ferait Safari
+          xattr -w com.apple.quarantine "0083;$(printf %x "$(date +%s)");Safari;" Mac.dmg
+          xcrun stapler validate Mac.dmg; spctl -a -vv -t open --context context:primary-signature Mac.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/dmg Mac.dmg > /dev/null; A="/tmp/dmg/Heichal HaSefarim.app"
+          xcrun stapler validate "$A"; spctl -a -vv -t exec "$A"; codesign --verify --deep --strict "$A" && echo "signature valide"
+          lipo -archs "$A/Contents/MacOS/Heichal HaSefarim"; /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$A/Contents/Info.plist"
+      - name: Ouverture du logiciel publié, tel quel
+        run: |
+          APP="/Applications/Heichal HaSefarim.app"; sudo ditto "/tmp/dmg/Heichal HaSefarim.app" "$APP"; sudo chown -R "$USER" "$APP"; hdiutil detach /tmp/dmg -force > /dev/null
+          open "$APP"; sleep 25; pgrep -fl "Heichal HaSefarim Helper \(Renderer\)" | cut -c1-90 | head -2; n=$(pgrep -f "Heichal HaSefarim Helper \(Renderer\)" | wc -l); [ "$n" -gt 0 ] && echo "logiciel publié ouvert"
+          pkill -TERM -x "Heichal HaSefarim"; sleep 5
+      - name: Mise à jour automatique depuis la 0.10.18
+        continue-on-error: true
+        run: |
+          APP="/Applications/Heichal HaSefarim.app"; rm -rf "$APP" ~/Library/Caches/*heichal* ~/Library/Caches/librairie-desktop-updater
+          curl -sSfL -o v18.zip "https://e-sfarim.com/telechargements/Heichal-HaSefarim-0.10.18-${{ matrix.zip }}.zip"; ditto -xk v18.zip v18; ditto "v18/Heichal HaSefarim.app" "$APP"
+          v() { /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist"; }; echo "avant $(v)"
+          ("$APP/Contents/MacOS/Heichal HaSefarim" > maj.txt 2>&1 &)
+          for i in $(seq 1 40); do grep -q "installée à la fermeture" maj.txt && break; sleep 5; done; sleep 25
+          osascript -e 'tell application "Heichal HaSefarim" to quit' || pkill -TERM -x "Heichal HaSefarim"
+          for i in $(seq 1 24); do [ "$(v)" != 0.10.18 ] && break; sleep 5; done
+          grep "mise à jour" maj.txt | cut -c1-200; echo "après $(v)"; codesign --verify --deep --strict "$APP" && echo "signature valide après mise à jour"
+          pkill -x "Heichal HaSefarim"; [ "$(v)" != 0.10.18 ]
+      - name: Copie d'essai
+        run: |
+          APP="/Applications/Heichal HaSefarim.app"; rm -rf "$APP" ~/Library/Application\ Support/*eichal* ~/Library/Application\ Support/librairie-desktop
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/dmg Mac.dmg > /dev/null; ditto "/tmp/dmg/Heichal HaSefarim.app" "$APP"; hdiutil detach /tmp/dmg -force > /dev/null; xattr -cr "$APP"
+          echo "APP=$APP" >> "$GITHUB_ENV"; npm install --silent --no-save playwright-core@1.65.0 @electron/asar
+      - name: Réception du parcours
+        run: node boite.mjs recevoir "${{ github.run_id }}-${{ matrix.puce }}"
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Parcours
+        timeout-minutes: 12
+        run: node prepare.cjs
+        env: { SORTIE: "${{ github.workspace }}/captures" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "captures-${{ matrix.puce }}", path: captures, retention-days: 1 }
