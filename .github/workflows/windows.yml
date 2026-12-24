@@ -39,6 +39,8 @@ jobs:
       - name: Installation, navigation, attaques et retrait
         shell: pwsh
         run: ./essais/windows.ps1
+        env:
+          ACCES_REEL: ${{ secrets.ACCES_REEL }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:

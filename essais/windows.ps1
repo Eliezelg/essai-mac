@@ -230,6 +230,27 @@ $g = (Get-Acl "$donnees\distance.json").Access.IdentityReference.Value -join ', 
 Ok "aucun port ouvert vers l'extérieur" (-not (Get-NetTCPConnection -State Listen | Where-Object { $_.LocalAddress -notin '127.0.0.1', '::1' -and (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name -eq 'FiltreWeb' }))
 $null = Api DELETE distance; Ok 'accès coupé' ($statut -eq 200); $null = Telephone ouvrir $lien2; Ok 'accès coupé : le lien ne marche plus' ($script:tel -ne 0 -and -not (Contenu $chrome $autre).Contains($marque))
 Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+# Facultatif : la même chose par le vrai internet, si le dépôt a le secret ACCES_REEL (https://serveur/#cle-d-inscription).
+if ($env:ACCES_REEL) {
+  $u = [uri]$env:ACCES_REEL; Write-Host "::add-mask::$($u.Host)"; Write-Host "::add-mask::$($u.Fragment.Substring(1))"
+  OuvrirSession; $null = Api POST distance @{ adresse = $env:ACCES_REEL }; Ok 'par internet : le PC se relie au vrai serveur' ($statut -eq 200)
+  $lien = (Api GET distance).lien; if ($lien) { Write-Host "::add-mask::$lien"; Write-Host "::add-mask::$(([uri]$lien).Fragment.Substring(1))" }; Start-Sleep 2
+  foreach ($l in (Telephone essai $lien)) { if ($l -match '^(OK|RATE)\s+(.*)$') { Ok "par internet, $($Matches[2])" ($Matches[1] -eq 'OK') } else { Dire $l } }
+  Ok 'par internet : Chrome montre le site ouvert' ((Contenu $chrome $autre).Contains($marque))
+  Start-Sleep 75; $t0 = Get-Date; $null = Telephone fermer $lien; Ok 'par internet, après plus d''une minute sans rien : site fermé' ($script:tel -eq 0 -and -not (Contenu $chrome $autre).Contains($marque)) ('{0:n1} s en tout' -f ((Get-Date) - $t0).TotalSeconds)
+  OuvrirSession; Ok 'par internet : le PC se dit relié' ((Api GET etat).distance.relie)
+  $null = Api DELETE distance; $null = Telephone ouvrir $lien; Ok 'par internet : accès coupé, le lien ne marche plus' ($script:tel -ne 0)
+}
+
+Etape 'Prise de contrôle à distance, avec Chrome Remote Desktop'
+$m = "$env:TEMP\crd.msi"; & curl.exe --noproxy '*' -sL -m 120 -o $m 'https://dl.google.com/edgedl/chrome-remote-desktop/chromeremotedesktophost.msi'
+$g = Get-AuthenticodeSignature $m; Ok "l'installateur vient bien de Google" ($g.Status -eq 'Valid' -and $g.SignerCertificate.Subject -match 'O=Google LLC') $g.SignerCertificate.Subject
+$p = Start-Process msiexec "/i `"$m`" /qn /norestart" -PassThru -Wait; Ok 'il s''installe avec le filtre en route' ($p.ExitCode -eq 0) "code $($p.ExitCode)"
+Start-Sleep 12; $h = @(Get-ChildItem "${env:ProgramFiles(x86)}\Google\Chrome Remote Desktop", "$env:ProgramFiles\Google\Chrome Remote Desktop" -Recurse -Filter *.exe -ErrorAction SilentlyContinue)
+Dire "service : $((Get-Service chromoting -ErrorAction SilentlyContinue).Status), $($h.Count) programmes : $(($h | ForEach-Object { "$($_.Name) « $($_.VersionInfo.FileDescription) »" }) -join ', ')"
+$f = @(Get-NetFirewallRule -DisplayName FiltreWeb | Get-NetFirewallApplicationFilter).Program; Ok "le filtre ne coupe pas ses programmes d'internet" ($h.Count -gt 0 -and -not ($f | Where-Object { $_ -match 'Remote Desktop' }))
+Dire "remotedesktop.google.com par le filtre : $((& curl.exe -x http://127.0.0.1:47812 -s -o NUL -m 12 -w '%{http_connect}' https://remotedesktop.google.com/access))"
+$null = Start-Process msiexec "/x `"$m`" /qn /norestart" -PassThru -Wait
 
 Etape 'Attaques, en administrateur'
 OuvrirSession

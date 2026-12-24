@@ -106,7 +106,8 @@ export function creer(o: Options) {
     const fini = new AbortController(); r.on("close", () => fini.abort());
     try {
       const m: Buffer[] = []; let taille = 0;
-      for await (const x of q) { taille += x.length; if (taille > MAX_CORPS) throw new Refus(413, "Demande trop longue."); m.push(x as Buffer); }
+      for await (const x of q) { taille += x.length; if (taille <= MAX_CORPS) m.push(x as Buffer); else if (taille > 4 * MAX_CORPS) return void q.destroy(); } // lu jusqu'au bout pour pouvoir répondre
+      if (taille > MAX_CORPS) throw new Refus(413, "Demande trop longue.");
       let corps: any; try { corps = JSON.parse(Buffer.concat(m).toString("utf8")); } catch { throw new Refus(400, "Demande illisible."); }
       if (!corps || typeof corps !== "object") throw new Refus(400, "Demande illisible.");
       rendre(200, await action(corps, fini.signal));
