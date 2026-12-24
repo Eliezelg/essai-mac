@@ -17,12 +17,12 @@ var connexionGoogle = []string{
 }
 
 // Ce que les domaines de Google ci-dessus ouvriraient de trop : stockage public, lecteur YouTube, vignettes de la
-// recherche d'images, pages passées par la traduction ou le cache.
+// recherche d'images, pages passées par la traduction ou le cache, serveurs loués chez Google Cloud par n'importe qui (bc).
 var exclusionsGoogle = []string{
 	"storage.googleapis.com", "commondatastorage.googleapis.com", "firebasestorage.googleapis.com",
 	"youtube.googleapis.com", "youtubei.googleapis.com", "customsearch.googleapis.com",
 	"=encrypted-tbn0.gstatic.com", "=encrypted-tbn1.gstatic.com", "=encrypted-tbn2.gstatic.com", "=encrypted-tbn3.gstatic.com",
-	"translate.googleusercontent.com", "webcache.googleusercontent.com",
+	"translate.googleusercontent.com", "webcache.googleusercontent.com", "bc.googleusercontent.com",
 }
 
 // clientsGoogle : canaux techniques de Gmail et de Drive (liste publiée par Google Workspace).

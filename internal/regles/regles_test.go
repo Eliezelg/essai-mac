@@ -84,6 +84,7 @@ func TestModeles(t *testing.T) {
 		"google.com", "www.google.com", "news.google.com", "images.google.com", "translate.google.com", "maps.google.com",
 		"play.google.com", "meet.google.com", "sites.google.com", "gemini.google.com", "youtube.com", "www.youtube.com",
 		"youtube.googleapis.com", "storage.googleapis.com", "x.storage.googleapis.com", "encrypted-tbn0.gstatic.com",
+		"bc.googleusercontent.com", "4.3.2.1.bc.googleusercontent.com",
 		"translate.googleusercontent.com", "webcache.googleusercontent.com", "youtubei.googleapis.com", "i.ytimg.com",
 		"googlevideo.com", "www.apple.com", "stripe.com", "dashboard.stripe.com", "cloudflare.com",
 		"wikipedia.org", "claude.ai.exemple.com", "notclaude.ai",
