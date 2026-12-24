@@ -27,7 +27,7 @@ Pour l'installer : `CLE_INSCRIPTION` (32 caractères au hasard), un dossier dura
 
 ## Limites
 
-Un administrateur du PC peut toujours retirer un programme, celui-ci compris : `ressources/Secours.cmd` existe pour cela. Le vrai verrou est un compte Windows standard, avec le mot de passe administrateur chez quelqu'un d'autre. Un navigateur inconnu ou modifié, une machine virtuelle, une clé USB de démarrage ou une page affichée dans un autre programme ne sont pas couverts.
+Un administrateur du PC peut toujours retirer un programme, celui-ci compris : `ressources/Secours.cmd` existe pour cela. L'empreinte des réglages n'a pas de clé secrète : elle arrête une retouche à la main, pas un administrateur qui la recalcule. Le vrai verrou est un compte Windows standard, avec le mot de passe administrateur chez quelqu'un d'autre. Le navigateur intégré à un programme, comme celui de l'application Claude, n'est pas filtré. Un navigateur inconnu ou modifié, une machine virtuelle, une clé USB de démarrage ou une page affichée dans un autre programme ne sont pas couverts.
 
 ## Construire et essayer
 

@@ -1,6 +1,9 @@
 package regles
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func jeu(ids ...string) *Jeu {
 	j := NouveauJeu()
@@ -74,6 +77,8 @@ func TestModeles(t *testing.T) {
 		"claude.ai", "bridge.claudeusercontent.com", "api.anthropic.com", "platform.claude.com", "assets-proxy.anthropic.com", "newassets.hcaptcha.com",
 		"mail.google.com", "accounts.google.com", "drive.google.com", "docs.google.com", "drive.usercontent.google.com",
 		"ssl.gstatic.com", "lh3.googleusercontent.com", "mail-attachment.googleusercontent.com", "people-pa.clients6.google.com",
+		"doc-0k-1c-docs.googleusercontent.com", "lh7-rt.googleusercontent.com", "ci3.googleusercontent.com", "drive-thirdparty.googleusercontent.com",
+		"www.googleapis.com", "content.googleapis.com", "drive.googleapis.com", "gmail.googleapis.com", "clients6.google.com",
 		"0.client-channel.google.com", "content-people-pa.googleapis.com", "ogs.google.com",
 	} {
 		if _, ok := j.Chercher(h); !ok {
@@ -85,6 +90,8 @@ func TestModeles(t *testing.T) {
 		"play.google.com", "meet.google.com", "sites.google.com", "gemini.google.com", "youtube.com", "www.youtube.com",
 		"youtube.googleapis.com", "storage.googleapis.com", "x.storage.googleapis.com", "encrypted-tbn0.gstatic.com",
 		"bc.googleusercontent.com", "4.3.2.1.bc.googleusercontent.com",
+		"us-east1-storage.googleapis.com", "seau.us-central1-storage.googleapis.com", "storage.europe-west4.rep.googleapis.com",
+		"seau.storage.eu.rep.googleapis.com", "x-dot-us-west1.notebooks.googleusercontent.com", "x.dataproc.googleusercontent.com",
 		"translate.googleusercontent.com", "webcache.googleusercontent.com", "youtubei.googleapis.com", "i.ytimg.com",
 		"googlevideo.com", "www.apple.com", "stripe.com", "dashboard.stripe.com", "cloudflare.com",
 		"wikipedia.org", "claude.ai.exemple.com", "notclaude.ai",
@@ -98,6 +105,9 @@ func TestModeles(t *testing.T) {
 func TestModelesValides(t *testing.T) {
 	for _, m := range Modeles {
 		for _, d := range append(append([]string{}, m.Domaines...), m.Exclusions...) {
+			if strings.HasPrefix(d, "*-") {
+				d = d[2:] // motif d'exclusion : le reste s'écrit comme un domaine
+			}
 			if r, err := Lire(d); err != nil || r != d {
 				t.Errorf("%s : règle %q mal écrite (%q %v)", m.ID, d, r, err)
 			}
@@ -137,6 +147,19 @@ func TestEstPartage(t *testing.T) {
 	for h, v := range map[string]bool{"accounts.google.com": true, "ssl.gstatic.com": true, "claude.ai": false, "mail.google.com": false, "drive.google.com": false} {
 		if EstPartage(h) != v {
 			t.Error(h)
+		}
+	}
+}
+
+func TestMotif(t *testing.T) {
+	j := NouveauJeu()
+	j.Ouvrir("exemple.com", "x")
+	j.Exclure("*-depot.exemple.com")
+	j.Ouvrir("=moi-depot.exemple.com", "admin")
+	for h, veut := range map[string]bool{"a-depot.exemple.com": false, "b.a-depot.exemple.com": false, "a-depot.b.exemple.com": true,
+		"depot.exemple.com": true, "-depot.exemple.com": true, "a-depot2.exemple.com": true, "moi-depot.exemple.com": true} {
+		if _, ok := j.Chercher(h); ok != veut {
+			t.Errorf("%s : ouvert=%v", h, ok)
 		}
 	}
 }

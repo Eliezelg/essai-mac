@@ -272,6 +272,12 @@ func (m *Moteur) compiler() {
 		for _, d := range s.Exclusions {
 			j.Exclure(d)
 		}
+		// Les exclusions ajoutées à un modèle depuis l'installation valent aussitôt, sans rien refaire à la main.
+		if md, ok := regles.ModeleParID(s.Modele); ok {
+			for _, d := range md.Exclusions {
+				j.Exclure(d)
+			}
+		}
 	}
 	m.jeu = j
 }

@@ -117,8 +117,9 @@ func DomaineEntier(h string) string {
 
 // Jeu est un ensemble de règles compilé pour une recherche rapide. Il ne change plus une fois construit.
 type Jeu struct {
-	exact map[string]entree
-	sousD map[string]entree
+	exact  map[string]entree
+	sousD  map[string]entree
+	motifs []string // exclusions « *-fin.exemple.com », gardées sous la forme « -fin.exemple.com »
 }
 
 type entree struct {
@@ -133,8 +134,24 @@ func NouveauJeu() *Jeu {
 // Ouvrir ajoute une règle d'ouverture. par nomme ce qui l'a ajoutée.
 func (j *Jeu) Ouvrir(regle, par string) { j.poser(regle, entree{true, par}) }
 
-// Exclure ajoute une exception fermée ; elle ne remplace jamais une ouverture de même précision.
-func (j *Jeu) Exclure(regle string) { j.poser(regle, entree{false, ""}) }
+// Exclure ajoute une exception fermée ; elle ne remplace jamais une ouverture de même précision. Une exclusion de modèle
+// peut aussi s'écrire « *-fin.exemple.com » : tout nom qui finit par -fin, juste sous exemple.com, et ses sous-domaines.
+func (j *Jeu) Exclure(regle string) {
+	if m, ok := strings.CutPrefix(regle, "*-"); ok {
+		j.motifs = append(j.motifs, "-"+m)
+		return
+	}
+	j.poser(regle, entree{false, ""})
+}
+
+func (j *Jeu) motif(h string) bool {
+	for _, m := range j.motifs {
+		if debut, ok := strings.CutSuffix(h, m); ok && debut != "" && !strings.Contains(debut, ".") {
+			return true
+		}
+	}
+	return false
+}
 
 func (j *Jeu) poser(regle string, e entree) {
 	m := j.sousD
@@ -164,6 +181,9 @@ func (j *Jeu) Chercher(hote string) (par string, ouvert bool) {
 	for h := hote; ; {
 		if e, ok := j.sousD[h]; ok {
 			return e.par, e.ouvre
+		}
+		if j.motif(h) {
+			return "", false
 		}
 		i := strings.IndexByte(h, '.')
 		if i < 0 {

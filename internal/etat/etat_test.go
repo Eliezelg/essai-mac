@@ -175,3 +175,20 @@ func TestRepriseDeLaPremiereVersion(t *testing.T) {
 		t.Fatal(err, m.Altere(), m.Clos(), te)
 	}
 }
+
+// Un site ajouté par une version d'avant garde les exclusions de l'époque : celles d'aujourd'hui valent aussi.
+func TestExclusionsNouvellesDuModele(t *testing.T) {
+	m, _ := Ouvrir("")
+	_ = m.Changer(func(c *Config) error { c.Actif, c.Code = true, coffre.Empreinte{Cle: []byte("x")}; return nil })
+	_, _ = m.Autoriser("Gmail", []string{"mail.google.com", "googleusercontent.com", "googleapis.com"}, []string{"translate.googleusercontent.com"}, "gmail", nil)
+	for h, veut := range map[string]bool{"mail-attachment.googleusercontent.com": true, "4.3.2.1.bc.googleusercontent.com": false, "us-east1-storage.googleapis.com": false, "translate.googleusercontent.com": false} {
+		if m.Decider(h).Ouvert != veut {
+			t.Errorf("%s : ouvert=%v", h, !veut)
+		}
+	}
+	// l'administrateur garde le dernier mot
+	_, _ = m.Autoriser("", []string{"=4.3.2.1.bc.googleusercontent.com"}, nil, "", nil)
+	if !m.Decider("4.3.2.1.bc.googleusercontent.com").Ouvert {
+		t.Error("ouverture de l'administrateur refusée")
+	}
+}

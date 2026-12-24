@@ -116,6 +116,10 @@ $f = Firefox $autre; Ok 'Firefox bloque le reste' ($f -notlike "page : $marque*"
 $h = "$(& curl.exe -x http://127.0.0.1:47812 -s -m 12 -H 'Accept: text/html' http://example.org/)"; Ok 'une adresse http bloquée rend la page du filtre' ($h.Contains('example.org est ferm'))
 $h = Contenu $chrome 'http://example.org/'; Dire "la même dans Chrome : $(if ($h.Contains('example.org est ferm')) { 'page du filtre' } else { 'page d''erreur de Chrome, passé tout seul en https' })"
 foreach ($u in 'https://claude.ai/login', 'https://mail.google.com/', 'https://drive.google.com/') { $h = Contenu $chrome $u; Ok "$u répond à travers le filtre" ($h.Length -gt 3000 -and $h -notmatch 'ERR_(TUNNEL|PROXY|CONNECTION|NAME|INTERNET)') "$($h.Length) caractères, titre : $([regex]::Match($h, '<title[^>]*>([^<]*)').Groups[1].Value)" }
+# Ce que les adresses de Google laisseraient passer de trop : serveurs loués et stockage public. 403 : refusé par le filtre.
+function ParRelais($h) { "$(& curl.exe -x http://127.0.0.1:47812 -s -o NUL -m 12 -w '%{http_connect}' "https://$h/")" }
+foreach ($h in '4.3.2.1.bc.googleusercontent.com', 'bc.googleusercontent.com', 'storage.googleapis.com', 'us-east1-storage.googleapis.com', 'storage.europe-west4.rep.googleapis.com', 'x.notebooks.googleusercontent.com', 'translate.googleusercontent.com') { $c = ParRelais $h; Ok "fermé, chez Google : $h" ($c -eq '403') $c }
+foreach ($h in 'mail-attachment.googleusercontent.com', 'lh3.googleusercontent.com', 'drive.usercontent.google.com', 'content.googleapis.com', 'ssl.gstatic.com') { $c = ParRelais $h; Ok "ouvert, pour les pièces jointes et Drive : $h" ($c -eq '200') $c }
 Dire 'bloqué pendant ces visites :'; Api GET journal | ForEach-Object { Dire "  $($_.hote) [$($_.genre)] $($_.fois)x $($_.navigateurs -join ',')" }
 
 Etape 'Contournements'
