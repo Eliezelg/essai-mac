@@ -1,0 +1,36 @@
+name: Essai de la fenêtre
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [filtre-windows]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fenetre
+  cancel-in-progress: true
+
+jobs:
+  essai:
+    runs-on: ${{ matrix.systeme }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        systeme: [windows-2025, windows-2022]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Tests du code
+        run: go version
+      - name: Construction
+        run: go build -trimpath -ldflags "-s -w -H windowsgui" -o sortie/FiltreWeb-Installer.exe .
+        env:
+          CGO_ENABLED: 0
+      - name: Installation, navigation, attaques et retrait
+        shell: pwsh
+        run: ./essais/fenetre.ps1

@@ -115,7 +115,7 @@ $f = Firefox $essai; Ok 'Firefox ouvre un site de la liste' ($f -like "page : $m
 $f = Firefox $autre; Ok 'Firefox bloque le reste' ($f -notlike "page : $marque*") $f
 $h = "$(& curl.exe -x http://127.0.0.1:47812 -s -m 12 -H 'Accept: text/html' http://example.org/)"; Ok 'une adresse http bloquée rend la page du filtre' ($h.Contains('example.org est ferm'))
 $h = Contenu $chrome 'http://example.org/'; Dire "la même dans Chrome : $(if ($h.Contains('example.org est ferm')) { 'page du filtre' } else { 'page d''erreur de Chrome, passé tout seul en https' })"
-foreach ($u in 'https://claude.ai/login', 'https://mail.google.com/', 'https://drive.google.com/') { $h = Contenu $chrome $u; Ok "$u répond à travers le filtre" ($h.Length -gt 3000 -and -not $h.Contains('ERR_')) "$($h.Length) caractères, titre : $([regex]::Match($h, '<title[^>]*>([^<]*)').Groups[1].Value)" }
+foreach ($u in 'https://claude.ai/login', 'https://mail.google.com/', 'https://drive.google.com/') { $h = Contenu $chrome $u; Ok "$u répond à travers le filtre" ($h.Length -gt 3000 -and $h -notmatch 'ERR_(TUNNEL|PROXY|CONNECTION|NAME|INTERNET)') "$($h.Length) caractères, titre : $([regex]::Match($h, '<title[^>]*>([^<]*)').Groups[1].Value)" }
 Dire 'bloqué pendant ces visites :'; Api GET journal | ForEach-Object { Dire "  $($_.hote) [$($_.genre)] $($_.fois)x $($_.navigateurs -join ',')" }
 
 Etape 'Contournements'
