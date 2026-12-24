@@ -1,0 +1,91 @@
+name: Application unique en dmg
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  fusion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clé à usage unique
+        run: node boite.mjs cle
+      - uses: actions/upload-artifact@v4
+        with: { name: cle-fusion, path: publique.pem, retention-days: 1 }
+      - name: Logiciels publiés et rcodesign
+        run: |
+          for p in Apple Intel; do curl -sSfL -o $p.zip "https://e-sfarim.com/telechargements/Heichal-HaSefarim-Mac-$p.zip" & done
+          n=apple-codesign-0.29.0-x86_64-unknown-linux-musl
+          curl -sSfL -o r.tgz "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/$n.tar.gz"
+          echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  r.tgz" | sha256sum -c - && tar xzf r.tgz
+          wait
+          for p in Apple Intel; do mkdir $p && unzip -q $p.zip -d $p && rm $p/*.app/Contents/CodeResources; done
+          echo "RCODESIGN=$PWD/$n/rcodesign" >> "$GITHUB_ENV"
+      - name: Réception
+        run: node boite.mjs recevoir "${{ github.run_id }}-fusion"
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Fusion et signature locale
+        run: |
+          A="Heichal HaSefarim.app"; mkdir u
+          time node application-universelle.mjs "Intel/$A" "Apple/$A" "u/$A"
+          e=(-e entitlements.mac.plist); for h in "u/$A"/Contents/Frameworks/*.app; do e+=(-e "Contents/Frameworks/${h##*/}:entitlements.mac.plist"); done
+          "$RCODESIGN" sign "${e[@]}" "u/$A" 2>&1 | tail -5
+          cd u && zip -qry ../universelle.zip . && ls -l ../universelle.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: universelle, path: universelle.zip, retention-days: 1, compression-level: 0 }
+  dmg:
+    needs: fusion
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: universelle }
+      - name: Fabrication
+        run: |
+          ditto -xk universelle.zip u; A="u/Heichal HaSefarim.app"
+          codesign --verify --deep --strict "$A" && echo "signature locale valide"
+          v=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$A/Contents/Info.plist")
+          mkdir projet && cd projet
+          echo "{\"name\":\"heichal\",\"version\":\"$v\",\"description\":\"x\",\"author\":\"x\",\"build\":{\"appId\":\"com.heichal-hasefarim.app\",\"productName\":\"Heichal HaSefarim\",\"electronVersion\":\"40.0.0\",\"directories\":{\"output\":\"sortie\"},\"mac\":{\"identity\":null,\"notarize\":false}}}" > package.json
+          npm install --silent --no-save electron-builder@26
+          npx electron-builder --mac dmg --universal --prepackaged "../$A" --publish never -c.dmg.writeUpdateInfo=false
+          mv sortie/*.dmg ../Mac.dmg; ls -l ../Mac.dmg; hdiutil verify -quiet ../Mac.dmg && echo "dmg intact"
+      - uses: actions/upload-artifact@v4
+        with: { name: dmg, path: Mac.dmg, retention-days: 1, compression-level: 0 }
+  parcours:
+    needs: dmg
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, puce: Apple }
+          - { os: macos-15-intel, puce: Intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clé à usage unique
+        run: node boite.mjs cle
+      - uses: actions/upload-artifact@v4
+        with: { name: "cle-${{ matrix.puce }}", path: publique.pem, retention-days: 1 }
+      - uses: actions/download-artifact@v4
+        with: { name: dmg }
+      - name: Installation depuis le dmg
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/dmg Mac.dmg; ls -la /tmp/dmg
+          mkdir -p captures; open /tmp/dmg; sleep 6; screencapture -x captures/00-dmg.png || true
+          sudo ditto "/tmp/dmg/Heichal HaSefarim.app" "/Applications/Heichal HaSefarim.app"; sudo chown -R "$USER" "/Applications/Heichal HaSefarim.app"
+          hdiutil detach /tmp/dmg -force
+          APP="/Applications/Heichal HaSefarim.app"; echo "APP=$APP" >> "$GITHUB_ENV"
+          uname -m; lipo -archs "$APP/Contents/MacOS/Heichal HaSefarim"; codesign --verify --deep --strict "$APP" && echo "signature locale valide"
+          npm install --silent --no-save playwright-core@1.65.0 @electron/asar
+      - name: Réception du parcours
+        run: node boite.mjs recevoir "${{ github.run_id }}-${{ matrix.puce }}"
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
+      - name: Parcours
+        timeout-minutes: 12
+        run: node prepare.cjs
+        env: { SORTIE: "${{ github.workspace }}/captures" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "captures-${{ matrix.puce }}", path: captures, retention-days: 1 }
