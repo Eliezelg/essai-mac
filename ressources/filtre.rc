@@ -13,8 +13,8 @@ BEGIN
     BEGIN
       VALUE "FileDescription", "Filtre web"
       VALUE "ProductName", "Filtre web"
-      VALUE "FileVersion", "3.0.0"
-      VALUE "ProductVersion", "3.0.0"
+      VALUE "FileVersion", "3.1.0"
+      VALUE "ProductVersion", "3.1.0"
       VALUE "InternalName", "FiltreWeb"
       VALUE "OriginalFilename", "FiltreWeb.exe"
     END

@@ -416,6 +416,29 @@ $("f-accord").addEventListener("submit", (ev) => {
 $("al-essai").addEventListener("click", (ev) => occupe(ev.currentTarget, () => agir(() => appel("POST", "alerte/essai"), "Le mail d'essai est parti.")));
 $("al-fin").addEventListener("click", async () => { if (await confirmer("Ne plus prévenir cette personne ?", "Elle recevra un dernier mail qui le lui dit.", "Ne plus prévenir")) agir(() => appel("DELETE", "alerte"), "Plus personne n'est prévenu."); });
 
+// ---- accès par internet ----
+function dessinerDistance() {
+  const d = etat.distance;
+  $("distance").hidden = !d.possible; $("f-distance").hidden = d.actif; $("di-adresse").hidden = d.pret; $("di-gestes").hidden = !d.actif;
+  $("di-etat").textContent = !d.actif ? "" : d.relie ? "En place, et relié au serveur maintenant." : d.panne ? `En place, mais pas relié : ${d.panne} Le filtre continue avec ses réglages.` : "En place, connexion en cours.";
+  $("di-actions").hidden = !d.actions.length;
+  $("di-liste").replaceChildren(...d.actions.slice(0, 20).map((a) => { const q = quand(a.quand); return point(a.refus ? "attention" : "ok", a.quoi, `${q[0].toUpperCase() + q.slice(1)}, ${a.appareil}`); }));
+}
+async function montrerLien() {
+  let r; if (!(await proteger(async () => { r = await appel("GET", "distance"); }))) return;
+  $("l-lien").textContent = r.lien; $("l-carre").setAttribute("viewBox", `0 0 ${r.taille} ${r.taille}`);
+  $("l-carre").innerHTML = `<path shape-rendering="crispEdges" d="${r.trace}"/>`; $("d-lien").showModal();
+}
+$("d-lien").addEventListener("close", () => { $("l-lien").textContent = ""; $("l-carre").replaceChildren(); });
+$("l-copier").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("l-lien").textContent); aviser("Le lien est copié."); } catch { aviser("Sélectionne le lien et copie-le."); } });
+$("f-distance").addEventListener("submit", (ev) => {
+  ev.preventDefault(); const f = ev.target; $("e-distance").textContent = "";
+  occupe(ev.submitter, async () => { try { if (await proteger(() => appel("POST", "distance", { adresse: f.adresse.value }))) { f.reset(); await rafraichir(); await montrerLien(); } } catch (e) { $("e-distance").textContent = dire(e); } });
+});
+$("di-voir").addEventListener("click", (ev) => occupe(ev.currentTarget, () => montrerLien().catch((e) => aviser(dire(e)))));
+$("di-changer").addEventListener("click", async () => { if (await confirmer("Changer le lien ?", "L'ancien lien ne marchera plus, sur aucun appareil. Il faudra scanner le nouveau.", "Changer le lien")) try { if (await proteger(() => appel("POST", "distance", { adresse: "" }))) { await rafraichir(); await montrerLien(); } } catch (e) { aviser(dire(e)); } });
+$("di-couper").addEventListener("click", async () => { if (await confirmer("Couper l'accès par internet ?", "Plus personne ne pourra ouvrir ou fermer de site à distance.", "Couper l'accès")) agir(() => appel("DELETE", "distance"), "L'accès par internet est coupé."); });
+
 // ---- installation ----
 function dessinerInstallation() {
   if ($("inst-modeles").childElementCount) return;
@@ -447,7 +470,7 @@ async function rafraichir(force) {
     if (!etat.session) journal = programmes = [];
     else if (force || document.body.dataset.vue === "journal" && !document.hidden) [journal, programmes] = await Promise.all([appel("GET", "journal"), appel("GET", "programmes")]);
   } catch (e) { if (!etat) { $("sous-titre").textContent = dire(e); } return; }
-  dessinerPortail(); dessinerInstallation(); dessinerSites(); dessinerApprentissage(); dessinerAlerte(); $("version").textContent = "Filtre web, version " + etat.version;
+  dessinerPortail(); dessinerInstallation(); dessinerSites(); dessinerApprentissage(); dessinerDistance(); dessinerAlerte(); $("version").textContent = "Filtre web, version " + etat.version;
   if (force || !document.activeElement?.closest?.("#registre")) dessinerJournal();
 }
 (async function battre() {

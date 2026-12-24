@@ -23,10 +23,13 @@ import (
 
 	"filtreweb/internal/alerte"
 	"filtreweb/internal/coffre"
+	"filtreweb/internal/distance"
 	"filtreweb/internal/etat"
 	"filtreweb/internal/garde"
 	"filtreweb/internal/journal"
 	"filtreweb/internal/regles"
+
+	"rsc.io/qr"
 )
 
 //go:embed page
@@ -56,6 +59,8 @@ type Panneau struct {
 	// Coupes rend les programmes privés d'internet, Appliquer met en place un changement les concernant.
 	Coupes    func() ([]garde.Coupe, error)
 	Appliquer func()
+	// Distance donne l'accès par internet. Facultatif.
+	Distance *distance.Service
 	// Desinstaller retire tout.
 	Desinstaller func() error
 
@@ -133,6 +138,9 @@ func (p *Panneau) Gestionnaire() http.Handler {
 	route("POST /api/alerte/confirmation", true, p.confirmerAccord)
 	route("POST /api/alerte/essai", true, p.essayerAlerte)
 	route("DELETE /api/alerte", true, p.neplusPrevenir)
+	route("GET /api/distance", true, p.lienDistance)
+	route("POST /api/distance", true, p.activerDistance)
+	route("DELETE /api/distance", true, p.couperDistance)
 	route("POST /api/desinstallation", true, p.desinstaller)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
@@ -455,6 +463,7 @@ func (p *Panneau) etat(q *http.Request) (any, error) {
 		r["clos"] = true
 	}
 	r["alerte"] = p.etatAlerte(c, session)
+	r["distance"] = p.etatDistance(c, session)
 	if nom, fin, rel, ok := p.Moteur.Apprentissage(); ok {
 		n := len(rel)
 		if rel == nil || !session { // les adresses visitées ne se lisent qu'avec le code
@@ -773,7 +782,81 @@ func (p *Panneau) desinstaller(q *http.Request) (any, error) {
 	if err := p.essayer(func() bool { return c.Code.Correspond(d.Code) }, "Ce n'est pas le bon code."); err != nil {
 		return nil, err
 	}
+	if p.Distance != nil && c.Distance != nil {
+		ctx, fin := context.WithTimeout(q.Context(), 5*time.Second)
+		_ = distance.Retirer(ctx, *c.Distance)
+		fin()
+	}
 	return nil, p.Desinstaller()
+}
+
+// ---- accès par internet ----
+
+func (p *Panneau) etatDistance(c etat.Config, session bool) any {
+	r := map[string]any{"possible": p.Distance != nil, "actif": c.Distance != nil, "pret": distance.ServeurParDefaut != "", "actions": []distance.Action{}}
+	if p.Distance == nil {
+		return r
+	}
+	if c.Distance != nil {
+		e := p.Distance.Etat()
+		r["depuis"], r["panne"], r["relie"] = c.Distance.Depuis, e.Panne, time.Since(e.Contact) < time.Minute
+	}
+	if session {
+		r["actions"] = p.Distance.Actions()
+	}
+	return r
+}
+
+// lienDistance rend le lien à ouvrir sur le téléphone, et le carré à scanner.
+func (p *Panneau) lienDistance(*http.Request) (any, error) {
+	l := p.Moteur.Lire().Distance
+	if l == nil {
+		return nil, faute("L'accès par internet n'est pas en place.")
+	}
+	a := l.Adresse()
+	c, err := qr.Encode(a, qr.M)
+	if err != nil {
+		return nil, err
+	}
+	var d strings.Builder
+	for y := range c.Size {
+		for x := range c.Size {
+			if c.Black(x, y) {
+				fmt.Fprintf(&d, "M%d %dh1v1h-1z", x+4, y+4)
+			}
+		}
+	}
+	return map[string]any{"lien": a, "trace": d.String(), "taille": c.Size + 8}, nil
+}
+
+// activerDistance met l'accès en place, ou change le lien : l'ancien ne marche plus.
+func (p *Panneau) activerDistance(q *http.Request) (any, error) {
+	var d struct{ Adresse string }
+	if err := lire(q, &d); err != nil {
+		return nil, err
+	}
+	if p.Distance == nil {
+		return nil, faute("L'accès par internet n'existe pas dans cette version.")
+	}
+	serveur, cle := distance.ServeurParDefaut, distance.CleParDefaut
+	if strings.TrimSpace(d.Adresse) != "" || serveur == "" {
+		var err error
+		if serveur, cle, err = distance.LireServeur(d.Adresse); err != nil {
+			return nil, err
+		}
+	}
+	ctx, fin := context.WithTimeout(q.Context(), 20*time.Second)
+	defer fin()
+	return nil, p.Distance.Activer(ctx, serveur, cle)
+}
+
+func (p *Panneau) couperDistance(q *http.Request) (any, error) {
+	if p.Distance == nil {
+		return nil, nil
+	}
+	ctx, fin := context.WithTimeout(q.Context(), 10*time.Second)
+	defer fin()
+	return nil, p.Distance.Couper(ctx)
 }
 
 // ---- personne prévenue ----

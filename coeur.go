@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"filtreweb/internal/alerte"
+	"filtreweb/internal/distance"
 	"filtreweb/internal/etat"
 	"filtreweb/internal/garde"
 	"filtreweb/internal/journal"
@@ -22,7 +23,7 @@ import (
 	"filtreweb/internal/relais"
 )
 
-const version = "3.0.0"
+const version = "3.1.0"
 
 // systeme est ce qui dépend de Windows.
 type systeme struct {
@@ -230,7 +231,21 @@ func executer(ctx context.Context, dossier string, s systeme, noter func(string,
 		}
 	}
 
-	su := &http.Server{Handler: p.Gestionnaire(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, MaxHeaderBytes: 64 << 10}
+	nom, _ := os.Hostname()
+	acces := &distance.Service{
+		Lire: func() *distance.Lien { return m.Lire().Distance },
+		Garder: func(l *distance.Lien) error {
+			return m.Changer(func(c *etat.Config) error { c.Distance = l; return nil })
+		},
+		Porte: &distance.Porte{Nom: nom}, Fichier: filepath.Join(dossier, "distance.json"), Noter: noter,
+	}
+	acces.Porte.Consigner = acces.Consigner
+	p.Distance = acces
+	interfaceLocale := p.Gestionnaire()
+	acces.Porte.Interface = interfaceLocale
+	go acces.Demarrer(ctx)
+
+	su := &http.Server{Handler: interfaceLocale, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, MaxHeaderBytes: 64 << 10}
 	sr := r.Serveur()
 	pannes := make(chan error, 2)
 	go func() { pannes <- su.Serve(ecouteUI) }()

@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="fr" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#17443a">
+<title>Filtre web à distance</title>
+<link rel="icon" href="/icone.svg" type="image/svg+xml">
+<link rel="manifest" href="/app.webmanifest">
+<style>
+:root { color-scheme: light dark; --surface: #f3f5f2; --plan: #fff; --texte: #1b2b26; --doux: #51625b; --trait: #d3dbd5; --portail: #17443a; --sur-portail: #f1f6f3; --sur-portail-doux: #b9d2c8; --battant: #2d7a66; --lumiere: #f0c567; --fort: #17594a; --sur-fort: #fff; --fort-survol: #0f4438; --danger: #a5321f; --ok: #1c6b4d; --focus: #0b57d0; }
+@media (prefers-color-scheme: dark) { :root { --surface: #121a17; --plan: #1b2521; --texte: #e6ede9; --doux: #a5b6ae; --trait: #33423b; --portail: #0e2f27; --sur-portail: #edf5f1; --sur-portail-doux: #a4c4b8; --battant: #38907a; --lumiere: #e2b95e; --fort: #86d3b8; --sur-fort: #0c1713; --fort-survol: #a4e2cb; --danger: #ff9d89; --ok: #86d3b8; --focus: #9cc3ff; } }
+* { box-sizing: border-box; } .tout { display: contents; } [hidden] { display: none !important; }
+body { margin: 0; background: var(--surface); color: var(--texte); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+::selection { background: var(--battant); color: #fff; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+h1, h2, p, ul { margin: 0; padding: 0; } ul { list-style: none; } h1, h2 { line-height: 1.2; text-wrap: balance; } h2 { font-size: 1.25rem; font-weight: 650; }
+.portail { background: var(--portail); color: var(--sur-portail); }
+.cadre { max-width: 42rem; margin: auto; padding: 1.1rem 1rem; display: flex; align-items: center; gap: 1rem; }
+.porte { width: 3rem; flex: none; } .montant { fill: var(--lumiere); stroke: var(--sur-portail-doux); stroke-width: 3; } .battant { fill: var(--battant); }
+.annonce { flex: 1; min-width: 0; } .annonce h1 { font-size: 1.3rem; font-weight: 680; overflow-wrap: anywhere; } .annonce p { color: var(--sur-portail-doux); font-size: .9375rem; }
+main { max-width: 42rem; margin: auto; padding: 1.5rem 1rem 6rem; display: grid; gap: 2.25rem; } main:focus { outline: 0; }
+section, form { display: grid; gap: .9rem; } section { min-width: 0; }
+.note { color: var(--doux); font-size: .9375rem; } .erreur { color: var(--danger); font-weight: 600; } .erreur:empty { display: none; }
+button { font: inherit; font-weight: 600; min-height: 44px; padding: .5rem 1rem; border-radius: 8px; border: 1px solid transparent; cursor: pointer; touch-action: manipulation; }
+button:disabled { opacity: .5; cursor: default; }
+.fort { background: var(--fort); color: var(--sur-fort); } .fort:hover:not(:disabled) { background: var(--fort-survol); }
+.moyen { background: transparent; color: var(--texte); border-color: var(--doux); } .moyen:hover:not(:disabled) { background: var(--trait); }
+.discret { background: transparent; color: var(--doux); } .discret:hover:not(:disabled) { background: var(--trait); color: var(--texte); }
+.sur-portail { background: transparent; color: var(--sur-portail); border-color: var(--sur-portail-doux); }
+label { display: grid; gap: .3rem; font-weight: 600; }
+input { font: inherit; font-weight: 400; color: var(--texte); background: var(--plan); border: 1px solid var(--doux); border-radius: 8px; padding: .55rem .75rem; min-height: 48px; width: 100%; } input::placeholder { color: var(--doux); opacity: 1; }
+.trois { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; } .trois button { padding-inline: .3rem; }
+.liste { background: var(--plan); border: 1px solid var(--trait); border-radius: 10px; }
+.liste > li { padding: .8rem 1rem; display: grid; gap: .6rem; } .liste > li + li { border-top: 1px solid var(--trait); }
+.liste .cote { display: flex; align-items: center; justify-content: space-between; gap: 1rem; } .liste .cote > div { min-width: 0; }
+.liste strong { font-weight: 620; overflow-wrap: anywhere; display: block; } .liste small { color: var(--doux); font-size: .9375rem; display: block; overflow-wrap: anywhere; }
+.liste .vide { color: var(--doux); } .ouvert { color: var(--ok); font-weight: 600; white-space: nowrap; }
+.tri { display: flex; flex-wrap: wrap; gap: .25rem; } .tri button { background: transparent; color: var(--doux); padding-inline: .6rem; font-size: .9375rem; } .tri button[aria-pressed=true] { background: var(--texte); color: var(--surface); }
+.prets { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+dialog { border: 0; border-radius: 14px; padding: 1.4rem; width: min(26rem, calc(100vw - 2rem)); background: var(--plan); color: var(--texte); } dialog::backdrop { background: rgb(8 18 14 / .55); } dialog form { gap: 1.1rem; } dialog h2 { overflow-wrap: anywhere; } .rangee { display: flex; gap: .5rem; flex-wrap: wrap; }
+.avis { position: fixed; inset-inline: 0; bottom: 1.25rem; margin: auto; width: fit-content; max-width: calc(100vw - 2rem); background: var(--texte); color: var(--surface); padding: .8rem 1.2rem; border-radius: 10px; font-weight: 600; } .avis:empty { display: none; }
+</style>
+</head>
+<body>
+<header class="portail"><div class="cadre">
+  <svg class="porte" viewBox="0 0 64 56" aria-hidden="true"><path class="montant" d="M4 54V16a28 28 0 0 1 56 0v38"/><path class="battant" d="M9 54V20a23 23 0 0 1 21.5-15.6V54z"/><path class="battant" d="M55 54V20A23 23 0 0 0 33.5 4.4V54z"/></svg>
+  <div class="annonce"><h1 id="titre">Filtre web</h1><p id="sous-titre" role="status">Chargement…</p></div>
+  <button type="button" class="sur-portail" id="quitter" hidden>Quitter</button>
+</div></header>
+<main id="contenu" tabindex="-1">
+  <section id="v-lien" hidden>
+    <h2>Relie d'abord ce téléphone</h2>
+    <p>Sur l'ordinateur, ouvre Filtre web, puis Réglages, Accès par internet. Scanne le carré avec l'appareil photo du téléphone, ou colle ici le lien affiché.</p>
+    <form id="f-lien" novalidate><label>Lien de l'ordinateur<input name="lien" autocomplete="off" autocapitalize="off" spellcheck="false"></label><p class="erreur" id="e-lien" role="alert"></p><button class="fort">Relier</button></form>
+  </section>
+  <section id="v-code" hidden>
+    <h2>Entre ton code administrateur</h2>
+    <form id="f-code" novalidate><label>Code<input name="code" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="e-code"></label><p class="erreur" id="e-code" role="alert"></p><button class="fort">Entrer</button></form>
+    <p class="note">Le code part chiffré jusqu'à ton ordinateur, qui est le seul à le vérifier. L'ordinateur doit être allumé et relié à internet.</p>
+    <button type="button" class="discret" id="oublier">Oublier cet ordinateur sur ce téléphone</button>
+  </section>
+  <div id="v-filtre" class="tout" hidden>
+    <section aria-labelledby="t-ajout"><h2 id="t-ajout">Ouvrir un site</h2>
+      <form id="f-ajout" novalidate><label>Adresse<input name="adresse" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="exemple.com" aria-describedby="e-ajout"></label><p class="erreur" id="e-ajout" role="alert"></p>
+        <div class="trois"><button class="fort" value="1h">1 heure</button><button class="fort" value="24h">24 heures</button><button class="fort" value="toujours">Toujours</button></div></form>
+      <div class="prets" id="prets"></div></section>
+    <section aria-labelledby="t-sites"><h2 id="t-sites">Sites ouverts</h2><ul class="liste" id="sites"></ul></section>
+    <section aria-labelledby="t-bloques"><h2 id="t-bloques">Ce qui a été bloqué</h2>
+      <div class="tri" role="group" aria-label="Trier" id="tri"><button type="button" data-tri="site" aria-pressed="true">Sites demandés</button><button type="button" data-tri="fond" aria-pressed="false">En arrière-plan</button><button type="button" data-tri="programme" aria-pressed="false">Programmes</button></div>
+      <ul class="liste" id="bloques"></ul><button type="button" class="moyen" id="plus" hidden>Afficher plus</button></section>
+    <button type="button" class="moyen" id="actualiser">Actualiser</button>
+  </div>
+</main>
+<dialog id="d" aria-labelledby="d-titre"><form method="dialog"><h2 id="d-titre"></h2><p id="d-texte"></p><div class="rangee"><button class="fort" value="ok" id="d-oui"></button><button class="discret" value="non">Annuler</button></div></form></dialog>
+<div class="avis" id="avis" role="status" aria-live="polite"></div>
+<script type="module">
+const $ = (i) => document.getElementById(i), enc = new TextEncoder(), dec = new TextDecoder();
+const b64 = (u) => { let s = ""; for (const x of u) s += String.fromCharCode(x); return btoa(s); };
+const deb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const hex = (u) => [...u].map((x) => x.toString(16).padStart(2, "0")).join("");
+class Refus extends Error { constructor(m, d = {}) { super(m); Object.assign(this, d); } }
+
+// ---- le lien : il contient la clé, qui ne quitte jamais ce téléphone ----
+const RANGE = "filtre-web-lien";
+function lireLien(t) { const m = /(?:^|#)([0-9a-f]{32})\.([\w-]{43})$/.exec(t.trim()); return m && { id: m[1], cle: m[2] }; }
+let lien = lireLien(location.hash) || lireLien(localStorage.getItem(RANGE) || ""), cles = null, visite = "", numero = 0, vue = null, tri = "site", limite = 40;
+if (location.hash) history.replaceState(null, "", "/");
+const ranger = () => localStorage.setItem(RANGE, lien.id + "." + lien.cle);
+async function preparer() {
+  const k = await crypto.subtle.importKey("raw", deb64(lien.cle.replace(/-/g, "+").replace(/_/g, "/")), "HKDF", false, ["deriveKey", "deriveBits"]);
+  const a = (u) => ({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: enc.encode("filtre-web 1 " + u) });
+  const g = (u, x) => crypto.subtle.deriveKey(a(u), k, { name: "AES-GCM", length: 256 }, false, [x]);
+  cles = { demande: await g("demande", "encrypt"), reponse: await g("reponse", "decrypt"), telephone: hex(new Uint8Array(await crypto.subtle.deriveBits(a("telephone"), k, 256))) };
+}
+async function envoyer(m) {
+  const rid = hex(crypto.getRandomValues(new Uint8Array(16))), iv = crypto.getRandomValues(new Uint8Array(12));
+  const lie = (s) => enc.encode(`${s}|${lien.id}|${rid}`);
+  const c = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: lie("demande") }, cles.demande, enc.encode(JSON.stringify(m))));
+  let r, d;
+  try { r = await fetch("/v1/tel/demande", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: lien.id, telephone: cles.telephone, rid, boite: b64(new Uint8Array([...iv, ...c])) }) }); d = await r.json(); }
+  catch { throw new Refus("Pas de réponse. Vérifie la connexion de ce téléphone."); }
+  if (!r.ok) throw new Refus(d.erreur || "Le serveur a refusé la demande.", { inconnu: r.status === 410, eteint: r.status === 503 });
+  const b = deb64(d.boite);
+  let x; try { x = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12), additionalData: lie("reponse") }, cles.reponse, b.slice(12)))); }
+  catch { throw new Refus("La réponse ne vient pas de ton ordinateur : elle a été ignorée."); }
+  if (x.statut !== 200) throw new Refus(phrase(x.corps), { code: x.statut });
+  return x.corps;
+}
+function phrase(c) { if (!c.attente) return c.erreur || "L'ordinateur a refusé la demande."; const m = Math.ceil(c.attente / 60); return `${c.erreur} Attends ${m > 1 ? m + " minutes" : "une minute"}.`; }
+let file = Promise.resolve(); // une demande à la fois : l'ordinateur refuse les numéros dans le désordre
+const faire = (geste, corps = {}) => { const f = file.then(() => envoyer({ t: "faire", visite, numero: ++numero, geste, corps })); file = f.catch(() => {}); return f; };
+
+// ---- affichage ----
+function el(n, p = {}, ...e) { const x = document.createElement(n); for (const [k, v] of Object.entries(p)) k.startsWith("on") ? x.addEventListener(k.slice(2), v) : (x[k] = v); x.append(...e.filter((y) => y !== null && y !== "")); return x; }
+let minuterie; const aviser = (t) => { $("avis").textContent = t; clearTimeout(minuterie); minuterie = setTimeout(() => ($("avis").textContent = ""), 5000); };
+const heure = (d) => new Date(d).toLocaleTimeString("fr", { hour: "2-digit", minute: "2-digit" });
+const jour = (d) => { const x = new Date(d), n = new Date(); return x.toDateString() === n.toDateString() ? "" : " le " + x.toLocaleDateString("fr", { day: "numeric", month: "long" }); };
+const jusque = (f) => (f ? `Ouvert jusqu'à ${heure(f)}${jour(f)}` : "Toujours ouvert");
+function montrer(v) { $("v-lien").hidden = v !== "lien"; $("v-code").hidden = v !== "code"; $("v-filtre").hidden = v !== "filtre"; $("quitter").hidden = v !== "filtre"; }
+async function occupe(b, f) { const l = b?.closest(".trois, .liste li, form")?.querySelectorAll("button") || (b ? [b] : []); l.forEach((x) => (x.disabled = true)); try { return await f(); } finally { l.forEach((x) => (x.disabled = false)); } }
+function confirmer(t, x, oui) { $("d-titre").textContent = t; $("d-texte").textContent = x; $("d-oui").textContent = oui; $("d").returnValue = ""; $("d").showModal(); return new Promise((ok) => $("d").addEventListener("close", () => ok($("d").returnValue === "ok"), { once: true })); }
+
+function sortir(m) { visite = ""; vue = null; montrer("code"); $("sous-titre").textContent = "Code demandé"; $("e-code").textContent = m || ""; $("f-code").reset(); }
+function rater(e, ou) { if (e.code === 401) sortir("Entre de nouveau ton code : la visite est terminée."); else ou ? (ou.textContent = e.message) : aviser(e.message); }
+async function actualiser() { vue = await faire("voir"); dessiner(); }
+async function agir(b, geste, corps, m, ou) { try { await occupe(b, async () => { const r = await faire(geste, corps); aviser(typeof m === "function" ? m(r) : m); await actualiser(); }); return true; } catch (e) { rater(e, ou); return false; } }
+
+const trois = (nom, f) => el("div", { className: "trois" }, ...[["1h", "1 heure"], ["24h", "24 heures"], ["toujours", "Toujours"]].map(([d, t]) => el("button", { type: "button", className: "moyen", ariaLabel: `Ouvrir ${nom}, ${t}`, onclick: (ev) => f(ev.currentTarget, d) }, t)));
+const ouvrir = (b, adresse, duree, ou) => agir(b, "ouvrir", { adresse, duree }, (r) => `${r.nom} : ${jusque(r.fin).toLowerCase()}. Recharge la page sur l'ordinateur.`, ou);
+const compte = (l) => { const d = l.derniere, n = l.fois; return `${n > 1 ? n + " fois, la dernière" : "Une fois,"} à ${heure(d)}${jour(d)}`; };
+function dessiner() {
+  $("titre").textContent = vue.ordinateur;
+  $("sous-titre").textContent = vue.clos ? "Tout est fermé : relance l'installateur sur l'ordinateur" : !vue.actif ? "Le filtre n'est pas en route" : vue.pause_fin ? `Tout est ouvert jusqu'à ${heure(vue.pause_fin)}` : `Filtre en route, ${vue.sites.length} site${vue.sites.length > 1 ? "s" : ""} ouvert${vue.sites.length > 1 ? "s" : ""}`;
+  $("sites").replaceChildren(...(vue.sites.length ? vue.sites.map((s) => el("li", {}, el("div", { className: "cote" }, el("div", {}, el("strong", {}, s.nom), el("small", {}, jusque(s.fin))),
+    el("button", { type: "button", className: "moyen", ariaLabel: `Fermer ${s.nom}`, onclick: async (ev) => { const b = ev.currentTarget; if (await confirmer(`Fermer ${s.nom} ?`, "Le site sera bloqué tout de suite sur l'ordinateur.", "Fermer le site")) agir(b, "fermer", { id: s.id }, `${s.nom} est fermé.`); } }, "Fermer")))) : [el("li", { className: "vide" }, "Aucun site ouvert.")]));
+  const m = vue.modeles.filter((x) => !vue.sites.some((s) => s.modele === x.id));
+  $("prets").replaceChildren(...(m.length ? [el("span", { className: "note" }, "Prêts à rouvrir :"), ...m.map((x) => el("button", { type: "button", className: "moyen", onclick: (ev) => agir(ev.currentTarget, "ouvrir", { modele: x.id, duree: "toujours" }, `${x.nom} est ouvert.`) }, x.nom))] : []));
+  document.querySelectorAll("#tri button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tri === tri)));
+  let l;
+  if (tri === "programme") l = vue.programmes.map((p) => el("li", {}, el("div", {}, el("strong", {}, p.nom || p.chemin), el("small", {}, (p.ouvert ? (p.fin ? `Libre jusqu'à ${heure(p.fin)}${jour(p.fin)}` : "Libre pour toujours") : "Coupé d'internet") + " · " + p.chemin)),
+    p.ouvert ? el("button", { type: "button", className: "moyen", onclick: (ev) => agir(ev.currentTarget, "programme", { chemin: p.chemin }, `${p.nom} n'a plus internet.`) }, "Couper")
+      : trois(p.nom, async (b, d) => { if (await confirmer(`Libérer ${p.nom} ?`, "Ce programme pourra ouvrir tous les sites, sans passer par le filtre.", "Libérer")) agir(b, "programme", { chemin: p.chemin, duree: d }, `${p.nom} a de nouveau internet.`); })));
+  else l = vue.journal.filter((x) => (x.genre === "site") === (tri === "site")).map((x) => el("li", {}, el("div", { className: "cote" }, el("div", {}, el("strong", {}, x.hote), el("small", {}, compte(x) + (x.pendant && tri !== "site" ? ` · pendant une visite de ${x.pendant}` : ""))), x.ouvert ? el("span", { className: "ouvert" }, "Ouvert") : null), x.ouvert ? null : trois(x.hote, (b, d) => ouvrir(b, x.hote, d))));
+  $("plus").hidden = l.length <= limite;
+  $("bloques").replaceChildren(...(l.length ? l.slice(0, limite) : [el("li", { className: "vide" }, tri === "programme" ? "Aucun programme n'est coupé d'internet." : "Rien ici pour l'instant.")]));
+}
+
+// ---- gestes ----
+$("f-lien").addEventListener("submit", async (ev) => { ev.preventDefault(); const l = lireLien(ev.target.lien.value); if (!l) { $("e-lien").textContent = "Ce lien n'est pas complet. Copie-le en entier depuis l'ordinateur."; return; } lien = l; ranger(); ev.target.reset(); await commencer(); });
+$("f-code").addEventListener("submit", (ev) => {
+  ev.preventDefault(); const f = ev.target, code = f.code.value; $("e-code").textContent = ""; if (!code) { $("e-code").textContent = "Entre ton code."; f.code.focus(); return; }
+  occupe(ev.submitter, async () => {
+    try {
+      $("sous-titre").textContent = "Vérification sur l'ordinateur…";
+      const { defi } = await envoyer({ t: "bonjour" });
+      visite = (await envoyer({ t: "entrer", defi, code, appareil: appareil() })).visite; numero = 0; f.reset();
+      await actualiser(); montrer("filtre"); $("contenu").focus();
+    } catch (e) { $("sous-titre").textContent = "Code demandé"; $("e-code").textContent = e.message; f.code.select(); }
+  });
+});
+$("f-ajout").addEventListener("submit", (ev) => { ev.preventDefault(); const f = ev.target, a = f.adresse.value.trim(); $("e-ajout").textContent = ""; if (!a) { $("e-ajout").textContent = "Écris l'adresse du site."; f.adresse.focus(); return; } const b = ev.submitter || f.querySelector("button"); if (document.activeElement === f.adresse) f.adresse.blur(); ouvrir(b, a, b.value, $("e-ajout")).then((ok) => ok && f.reset()); });
+$("tri").addEventListener("click", (ev) => { const b = ev.target.closest("button"); if (b) { tri = b.dataset.tri; limite = 40; dessiner(); } });
+$("plus").addEventListener("click", () => { limite += 60; dessiner(); });
+$("actualiser").addEventListener("click", (ev) => occupe(ev.currentTarget, () => actualiser().then(() => aviser("À jour."), rater)));
+$("quitter").addEventListener("click", () => { faire("quitter").catch(() => {}); sortir(); });
+$("oublier").addEventListener("click", async () => { if (await confirmer("Oublier cet ordinateur ?", "Pour revenir, il faudra de nouveau le lien affiché sur l'ordinateur.", "Oublier")) { localStorage.removeItem(RANGE); lien = null; commencer(); } });
+addEventListener("hashchange", () => { const l = lireLien(location.hash); if (l) { lien = l; ranger(); history.replaceState(null, "", "/"); visite = ""; commencer(); } });
+function appareil() { const u = navigator.userAgent; const s = /iPhone/.test(u) ? "iPhone" : /iPad/.test(u) ? "iPad" : /Android/.test(u) ? "Android" : /Windows/.test(u) ? "Windows" : /Mac OS/.test(u) ? "Mac" : /Linux/.test(u) ? "Linux" : "Autre appareil"; const n = /Edg/.test(u) ? "Edge" : /Firefox|FxiOS/.test(u) ? "Firefox" : /Chrome|CriOS/.test(u) ? "Chrome" : /Safari/.test(u) ? "Safari" : ""; return n ? `${s}, ${n}` : s; }
+async function commencer() {
+  $("titre").textContent = "Filtre web"; $("e-code").textContent = "";
+  if (!lien) { montrer("lien"); $("sous-titre").textContent = "Accès à distance"; return; }
+  ranger(); await preparer(); montrer("code"); $("sous-titre").textContent = "Recherche de l'ordinateur…";
+  try { const r = await envoyer({ t: "bonjour" }); $("titre").textContent = r.ordinateur; $("sous-titre").textContent = "L'ordinateur est joignable"; $("f-code").code.focus(); }
+  catch (e) { $("sous-titre").textContent = e.eteint ? "L'ordinateur n'est pas joignable" : "Accès à distance"; $("e-code").textContent = e.message; }
+}
+commencer();
+</script>
+</body>
+</html>

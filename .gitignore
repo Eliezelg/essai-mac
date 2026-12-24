@@ -3,3 +3,4 @@ resultats/
 # Sites propres à une installation
 internal/regles/modeles_locaux*.go
 LISEZ-MOI.md
+internal/distance/local.go

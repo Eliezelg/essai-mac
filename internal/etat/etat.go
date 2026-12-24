@@ -17,6 +17,7 @@ import (
 
 	"filtreweb/internal/alerte"
 	"filtreweb/internal/coffre"
+	"filtreweb/internal/distance"
 	"filtreweb/internal/journal"
 	"filtreweb/internal/regles"
 )
@@ -49,6 +50,8 @@ type Config struct {
 	Avant map[string]json.RawMessage `json:"politiques_avant,omitempty"`
 	// Personne prévenue par mail quand on touche au filtre.
 	Alerte *alerte.Lien `json:"alerte,omitempty"`
+	// Accès de l'administrateur par internet, nil s'il est coupé.
+	Distance *distance.Lien `json:"distance,omitempty"`
 	// Programmes pris pour des navigateurs et que l'administrateur laisse sortir sans passer par le filtre.
 	Programmes []Programme `json:"programmes,omitempty"`
 }

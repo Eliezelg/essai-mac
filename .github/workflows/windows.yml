@@ -25,8 +25,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Tests du code
         run: go test ./...
+      - name: Tests du serveur d'accès
+        run: node --test acces/acces.test.mjs
       - name: Construction
         run: go build -trimpath -ldflags "-s -w -H windowsgui" -o sortie/FiltreWeb-Installer.exe .
         env:

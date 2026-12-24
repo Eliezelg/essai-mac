@@ -4,6 +4,7 @@ Un filtre pour Windows 10 et 11 : seuls les sites choisis s'ouvrent dans les nav
 
 - **Fenêtre d'autorisation :** quand un site bloqué est à l'écran, une fenêtre propose de l'ouvrir pour 1 heure, 24 heures ou toujours, avec le code.
 - **Fenêtre administrateur :** avec le code, la liste de tout ce qui a été bloqué, y compris en arrière-plan, et des navigateurs coupés d'internet.
+- **Accès par internet, facultatif :** depuis un téléphone, avec un lien et le code, voir ce qui est bloqué, ouvrir et fermer des sites.
 - **Fermé en cas de panne :** si le filtre est arrêté, tué ou modifié, les navigateurs n'ont plus internet. Il redémarre tout seul.
 
 ## Comment ça marche
@@ -13,6 +14,16 @@ Un service Windows écrit en Go tient un relais local. Les navigateurs y sont en
 Le relais voit le nom du site, jamais le contenu : aucun certificat n'est installé, rien n'est déchiffré. C'est pour cela que l'autorisation s'affiche dans une fenêtre du programme et non dans la page, pour une adresse https.
 
 Le code et le code de secours ne sont gardés que sous forme d'empreinte Argon2id, sur le PC. Rien dans cette source ne permet de les retrouver ni de s'en passer.
+
+## L'accès par internet
+
+`acces/` est un petit serveur sans dépendance (Bun, ou Node 22.18 et plus). Le PC l'appelle et attend : aucun port n'est ouvert chez toi. Le téléphone et le PC s'échangent des boîtes chiffrées (HKDF-SHA256, AES-256-GCM) avec une clé tirée par le PC. Elle est dans le lien, après le signe `#`, que les navigateurs n'envoient pas. Le serveur ne peut lire ni le code, ni les sites, et ne garde sur son disque que des empreintes.
+
+Le PC seul vérifie le code, avec la même attente après des essais ratés que sur place. Chaque entrée répond à un défi à usage unique et chaque ordre porte un numéro croissant : rien ne se rejoue. On ne peut à distance ni changer le code, ni tout ouvrir, ni retirer le filtre. Si le serveur tombe, le filtre continue.
+
+À savoir : la page web vient du serveur. Celui qui contrôle le compte où il tourne pourrait donc servir une page piégée. Mets-le chez toi, sur un compte protégé.
+
+Pour l'installer : `CLE_INSCRIPTION` (32 caractères au hasard), un dossier durable `/data`, puis `bun acces.ts`. Dans le filtre, Réglages, Accès par internet, colle `https://ton-serveur/#la-cle-d-inscription`.
 
 ## Limites
 

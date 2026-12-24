@@ -107,6 +107,18 @@
       <ul class="points" id="points" aria-live="polite"></ul>
       <button type="button" class="moyen" id="essai">Faire l'essai réel du pare-feu</button>
     </div>
+    <div class="bloc" id="distance">
+      <h3>Accès par internet</h3>
+      <p>Depuis ton téléphone ou un autre ordinateur, tu vois ce qui est bloqué, tu ouvres des sites et tu en fermes. Il faut le lien donné ici, puis ton code. Rien d'autre ne se règle à distance.</p>
+      <p id="di-etat" class="note" aria-live="polite"></p>
+      <form id="f-distance" class="colonne-form large" novalidate>
+        <label id="di-adresse">Adresse du serveur<input name="adresse" autocomplete="off" spellcheck="false" placeholder="https://…/#…"></label>
+        <p class="erreur" id="e-distance" role="alert"></p>
+        <button class="moyen">Mettre l'accès en place</button>
+      </form>
+      <div class="rangee" id="di-gestes"><button type="button" class="moyen" id="di-voir">Montrer le lien</button><button type="button" class="discret" id="di-changer">Changer le lien</button><button type="button" class="discret" id="di-couper">Couper l'accès</button></div>
+      <div id="di-actions" hidden><h4>Fait par internet</h4><ul class="points" id="di-liste"></ul></div>
+    </div>
     <div class="bloc" id="alerte">
       <h3>Prévenir quelqu'un</h3>
       <div id="al-personne" hidden>
@@ -269,6 +281,16 @@
     <label>Code<input class="secret" name="code" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="e-retrait"></label>
     <p class="erreur" id="e-retrait" role="alert"></p>
     <div class="rangee"><button class="danger">Désinstaller</button><button type="button" class="discret" data-ferme>Annuler</button></div>
+  </form>
+</dialog>
+
+<dialog id="d-lien" aria-labelledby="l-titre">
+  <form method="dialog">
+    <h2 id="l-titre">Scanne ce carré avec ton téléphone</h2>
+    <svg id="l-carre" class="carre" role="img" aria-label="Carré à scanner avec le téléphone"></svg>
+    <p>Ou copie ce lien et ouvre-le sur l'autre appareil. Garde-le pour toi : avec ton code, il donne l'accès.</p>
+    <output class="lien-long" id="l-lien"></output>
+    <div class="rangee"><button type="button" class="moyen" id="l-copier">Copier le lien</button><button class="fort" value="ok">Fermer</button></div>
   </form>
 </dialog>
 

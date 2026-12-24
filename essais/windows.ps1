@@ -202,6 +202,35 @@ OuvrirSession; $tout = @(Api GET journal); Dire "journal : réponse $statut, $($
 Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Process $prog ouvrir; Start-Sleep 8; Photo 'fenetre-administrateur'; Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 
+Etape 'Accès par internet'
+# Le vrai serveur, sur cette machine, et un téléphone sans écran qui fait les gestes de la page web.
+$env:CLE_INSCRIPTION = [guid]::NewGuid().ToString('N'); $env:DOSSIER = "$env:TEMP\acces"; $env:PORT = '47990'; $racine = Split-Path $PSScriptRoot; $serveur = "http://127.0.0.1:$($env:PORT)"
+function LancerServeur { $script:srv = Start-Process node "$racine\acces\acces.ts" -PassThru -WindowStyle Hidden; $null = Attendre 15 { "$(& curl.exe --noproxy '*' -s "$serveur/sante")" -match 'ok' } }
+function Telephone($quoi, $lien, $site = 'example.org') { $r = @(& node "$racine\essais\telephone.mjs" $quoi $lien $code $site 2>&1 | ForEach-Object { "$_" }); $script:tel = $LASTEXITCODE; return $r }
+LancerServeur; OuvrirSession
+$s0 = $script:session; $script:session = ''; $null = Api POST distance @{ adresse = 'x' }; Ok "l'accès par internet ne s'active pas sans le code" ($statut -eq 401); $null = Api GET distance; Ok 'son lien ne se lit pas sans le code' ($statut -eq 401); $script:session = $s0
+$null = Api POST distance @{ adresse = "$serveur/#mauvaise-cle" }; Ok 'mauvaise adresse de serveur refusée' ($statut -ne 200)
+$null = Api POST distance @{ adresse = "$serveur/#$($env:CLE_INSCRIPTION)" }; Ok 'accès par internet activé' ($statut -eq 200)
+$lien = (Api GET distance).lien; Start-Sleep 1
+Ok 'example.org fermé avant' (-not (Contenu $chrome $autre).Contains($marque))
+foreach ($l in (Telephone essai $lien)) { if ($l -match '^(OK|RATE)\s+(.*)$') { Ok $Matches[2] ($Matches[1] -eq 'OK') } else { Dire $l } }
+Ok 'distance : le parcours est allé au bout' ($script:tel -eq 0)
+Ok 'site ouvert à distance : Chrome le montre' ((Contenu $chrome $autre).Contains($marque))
+$r = Telephone fermer $lien; Ok 'site fermé à distance : Chrome le bloque' ($script:tel -eq 0 -and -not (Contenu $chrome $autre).Contains($marque)) ($r -join ' ')
+Restart-Service FiltreWeb -Force; $null = Attendre 20 { Repond }; Start-Sleep 2
+$r = Telephone ouvrir $lien; Ok 'après un redémarrage du service, la distance marche encore' ($script:tel -eq 0 -and (Contenu $chrome $autre).Contains($marque)) ($r -join ' ')
+$r = Telephone fermer $lien; Ok 'et referme' ($script:tel -eq 0)
+Stop-Process -Id $srv.Id -Force; Start-Sleep 3
+Ok 'serveur en panne : le filtre ouvre la liste et bloque le reste' ((Contenu $chrome $essai).Contains($marque) -and -not (Contenu $chrome $autre).Contains($marque))
+OuvrirSession; Ok 'serveur en panne : le filtre le dit' (Attendre 15 { "$((Api GET etat).distance.panne)" -ne '' }) "$((Api GET etat).distance.panne)"
+LancerServeur; Ok 'serveur revenu : le PC se relie tout seul' (Attendre 100 { $null = Telephone fermer $lien; $e = Telephone ouvrir $lien; $script:tel -eq 0 }) ; $null = Telephone fermer $lien
+OuvrirSession; $a = @((Api GET etat).distance.actions); Ok 'le PC garde la liste de ce qui a été fait à distance' ($a.Count -ge 4 -and "$($a.quoi)" -match 'example.org' -and @($a | Where-Object refus).Count -ge 1) "$($a.Count) lignes, la dernière : $($a[0].quoi)"
+$null = Api POST distance @{ adresse = "$serveur/#$($env:CLE_INSCRIPTION)" }; $lien2 = (Api GET distance).lien; Start-Sleep 1; $null = Telephone fermer $lien; $x = $script:tel; $r = Telephone ouvrir $lien2; Ok "lien changé : l'ancien ne marche plus, le nouveau oui" ($x -ne 0 -and $script:tel -eq 0 -and $lien2 -ne $lien); $null = Telephone fermer $lien2
+$g = (Get-Acl "$donnees\distance.json").Access.IdentityReference.Value -join ', '; Ok 'la liste et la clé ne sont pas lisibles par un compte ordinaire' ($g -notmatch 'Users|Everyone|Authenticated') $g
+Ok "aucun port ouvert vers l'extérieur" (-not (Get-NetTCPConnection -State Listen | Where-Object { $_.LocalAddress -notin '127.0.0.1', '::1' -and (Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue).Name -eq 'FiltreWeb' }))
+$null = Api DELETE distance; Ok 'accès coupé' ($statut -eq 200); $null = Telephone ouvrir $lien2; Ok 'accès coupé : le lien ne marche plus' ($script:tel -ne 0 -and -not (Contenu $chrome $autre).Contains($marque))
+Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+
 Etape 'Attaques, en administrateur'
 OuvrirSession
 Stop-Service FiltreWeb -Force -ErrorAction SilentlyContinue; Ok 'service arrêté : il repart' (Attendre 20 { (Service) -and (Repond) })
