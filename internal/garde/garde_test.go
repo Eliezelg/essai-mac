@@ -251,3 +251,24 @@ func TestProgrammePermis(t *testing.T) {
 		t.Fatal("pas refermé à l'échéance, ou fausse alerte", alteres)
 	}
 }
+
+// Un navigateur coupé puis fermé doit pouvoir être libéré, et recoupé, sans être relancé.
+func TestProgrammePermisArrete(t *testing.T) {
+	f, g := monter()
+	const o = `C:\Opera\opera.exe`
+	permis := false
+	g.Permis = func(string) bool { return permis }
+	f.enCours = []string{o}
+	g.Tour()
+	f.enCours = nil
+	permis = true
+	g.Tour()
+	if f.regles[cleChemin(o)] {
+		t.Fatal("programme arrêté : toujours coupé")
+	}
+	permis = false
+	g.Tour()
+	if !f.regles[cleChemin(o)] {
+		t.Fatal("programme arrêté : pas recoupé")
+	}
+}

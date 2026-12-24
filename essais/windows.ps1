@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
 $Exe = (Resolve-Path $Exe).Path; New-Item -ItemType Directory -Force $Sortie | Out-Null; $Sortie = (Resolve-Path $Sortie).Path
 $code = 'Essai-' + [guid]::NewGuid().ToString('N').Substring(0, 10); $jeton = 'a' * 48
 $prog = "$env:ProgramFiles\FiltreWeb\FiltreWeb.exe"; $donnees = "$env:ProgramData\FiltreWeb"; $tache = 'Filtre web - veille'
-$script:session = ''; $script:echecs = 0; $script:bilan = @()
+$script:session = ''; $script:echecs = 0; $script:bilan = @(); $script:images = [ordered]@{}
 
 Add-Type -AssemblyName System.Drawing, System.Windows.Forms
 Add-Type @'
@@ -33,7 +33,10 @@ function Dire($t) { Write-Host "      $t" }
 function Attendre($s, [scriptblock]$f) { $fin = (Get-Date).AddSeconds($s); do { if (& $f) { return $true }; Start-Sleep -Milliseconds 250 } while ((Get-Date) -lt $fin); return $false }
 function Photo($nom) {
   try { $e = [System.Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object System.Drawing.Bitmap $e.Width, $e.Height
-    $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($e.X, $e.Y, 0, 0, $i.Size); $i.Save("$Sortie\$nom.png"); $g.Dispose(); $i.Dispose() } catch { Dire "photo $nom : $_" }
+    $g = [System.Drawing.Graphics]::FromImage($i); $g.CopyFromScreen($e.X, $e.Y, 0, 0, $i.Size); $i.Save("$Sortie\$nom.png"); $g.Dispose()
+    # La même image, plus légère, dans le journal de l'essai.
+    $c = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'; $q = New-Object System.Drawing.Imaging.EncoderParameters 1; $q.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), ([long]55)
+    $f = New-Object IO.MemoryStream; $i.Save($f, $c, $q); $i.Dispose(); $script:images[$nom] = [Convert]::ToBase64String($f.ToArray()) } catch { Dire "photo $nom : $_" }
 }
 function Api($methode, $chemin, $corps) {
   $p = @{ Method = $methode; Uri = "http://127.0.0.1:47811/api/$chemin"; Headers = @{ 'X-Filtre-Web' = '1'; 'X-Filtre-Session' = $script:session }; TimeoutSec = 40; SkipHttpErrorCheck = $true; StatusCodeVariable = 'c'; NoProxy = $true }
@@ -59,9 +62,9 @@ function Firefox($url, [switch]$Fenetre) {
   $port = 4444 + (Get-Random -Maximum 400); $g = Start-Process "$env:GECKOWEBDRIVER\geckodriver.exe" "--port $port" -PassThru -WindowStyle Hidden; Start-Sleep 2
   $o = @{ args = $(if ($Fenetre) { @() } else { @('-headless') }) }
   try {
-    $s = Invoke-RestMethod -NoProxy -Method POST "http://127.0.0.1:$port/session" -Body (@{ capabilities = @{ alwaysMatch = @{ 'moz:firefoxOptions' = $o } } } | ConvertTo-Json -Depth 8) -TimeoutSec 60
+    $s = Invoke-RestMethod -NoProxy -Method POST "http://127.0.0.1:$port/session" -ContentType 'application/json' -Body (@{ capabilities = @{ alwaysMatch = @{ 'moz:firefoxOptions' = $o } } } | ConvertTo-Json -Depth 8) -TimeoutSec 60
     $b = "http://127.0.0.1:$port/session/$($s.value.sessionId)"; $r = ''
-    try { Invoke-RestMethod -NoProxy -Method POST "$b/url" -Body (@{ url = $url } | ConvertTo-Json) -TimeoutSec 40 | Out-Null; $r = 'page : ' + (Invoke-RestMethod -NoProxy "$b/title").value } catch { $r = 'erreur : ' + "$($_.ErrorDetails.Message)".Substring(0, [Math]::Min(160, "$($_.ErrorDetails.Message)".Length)) }
+    try { Invoke-RestMethod -NoProxy -Method POST "$b/url" -ContentType 'application/json' -Body (@{ url = $url } | ConvertTo-Json) -TimeoutSec 40 | Out-Null; $r = 'page : ' + (Invoke-RestMethod -NoProxy "$b/title").value } catch { $r = 'erreur : ' + "$($_.ErrorDetails.Message)".Substring(0, [Math]::Min(160, "$($_.ErrorDetails.Message)".Length)) }
     if ($Fenetre) { $script:titresFirefox = [F]::Titres(); return @{ base = $b; pilote = $g; texte = $r } }
     Invoke-RestMethod -NoProxy -Method DELETE $b | Out-Null; return $r
   } catch { return "pilote : $_" } finally { if (-not $Fenetre) { Stop-Process -Id $g.Id -Force -ErrorAction SilentlyContinue; Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force } }
@@ -110,7 +113,8 @@ Ok 'Edge ouvre un site de la liste' ((Contenu $edge $essai).Contains($marque))
 Ok 'Edge bloque le reste' (-not (Contenu $edge $autre).Contains($marque))
 $f = Firefox $essai; Ok 'Firefox ouvre un site de la liste' ($f -like "page : $marque*") $f
 $f = Firefox $autre; Ok 'Firefox bloque le reste' ($f -notlike "page : $marque*") $f
-$h = Contenu $chrome 'http://example.org/'; Ok 'une adresse http bloquée montre la page du filtre' ($h.Contains('example.org est ferm'))
+$h = "$(& curl.exe -x http://127.0.0.1:47812 -s -m 12 http://example.org/)"; Ok 'une adresse http bloquée rend la page du filtre' ($h.Contains('example.org est ferm'))
+$h = Contenu $chrome 'http://example.org/'; Dire "la même dans Chrome : $(if ($h.Contains('example.org est ferm')) { 'page du filtre' } else { 'page d''erreur de Chrome, passé tout seul en https' })"
 foreach ($u in 'https://claude.ai/login', 'https://mail.google.com/', 'https://drive.google.com/') { $h = Contenu $chrome $u; Ok "$u répond à travers le filtre" ($h.Length -gt 3000 -and -not $h.Contains('ERR_')) "$($h.Length) caractères, titre : $([regex]::Match($h, '<title[^>]*>([^<]*)').Groups[1].Value)" }
 Dire 'bloqué pendant ces visites :'; Api GET journal | ForEach-Object { Dire "  $($_.hote) [$($_.genre)] $($_.fois)x $($_.navigateurs -join ',')" }
 
@@ -145,14 +149,14 @@ $null = Api POST sites @{ domaines = @('example.org'); duree = 'toujours' }; Ok 
 $script:session = $s
 $l = Api GET programmes; Ok "la fenêtre montre le navigateur coupé" (@($l | Where-Object chemin -like '*opera.exe').Count -eq 1) (@($l.nom) -join ', ')
 $c = ($l | Where-Object chemin -like '*opera.exe').chemin
-$null = Api POST programmes @{ chemin = $c; duree = '1h' }; Start-Sleep 1; Ok 'libéré pour 1 heure, il a internet' ((Curl $autre 'C:\opera\opera.exe') -eq '200')
-$null = Api POST programmes @{ chemin = $c; fermer = $true }; Start-Sleep 1; $null = Curl 'http://10.255.255.1/' 'C:\opera\opera.exe'; Start-Sleep 3; Ok 'refermé, il est de nouveau coupé' ((Curl $autre 'C:\opera\opera.exe') -eq '000')
+$null = Api POST programmes @{ chemin = $c; duree = '1h' }; Dire "réponse $statut, pour $c"; Start-Sleep 1; Ok 'libéré pour 1 heure, il a internet' ((Curl $autre 'C:\opera\opera.exe') -eq '200')
+$null = Api POST programmes @{ chemin = $c; fermer = $true }; Start-Sleep 1; Ok 'refermé, il est de nouveau coupé' ((Curl $autre 'C:\opera\opera.exe') -eq '000')
 $null = Api POST sites @{ domaines = @('example.org'); duree = '1h' }; Ok 'débloqué pour 1 heure depuis la liste' ((Contenu $chrome $autre).Contains($marque))
 $i = ((Api GET etat).sites | Where-Object nom -eq 'example.org').id; $null = Api DELETE "sites/$i"; Ok 'refermé tout de suite' (-not (Contenu $chrome $autre).Contains($marque))
 
 Etape "Fenêtre d'autorisation"
 Start-Process $prog icone; Start-Sleep 4
-function TrouverFenetre { [F]::FindWindow('FiltreWebSite', $null) }
+function TrouverFenetre { [F]::FindWindow('FiltreWebSite', [NullString]::Value) }
 function Cliquer($f, $id) { $null = [F]::PostMessage($f, 0x0111, [IntPtr]$id, [F]::GetDlgItem($f, $id)) }
 function EssaiFenetre($nom, $lancer, $hote, $bouton, $heures) {
   & $lancer
@@ -203,22 +207,24 @@ Set-Content "$donnees\reglages.json" '{"version":1,"actif":false}'; Start-Sleep 
 OuvrirSession; Dire "signaux notés : $((Signaux) -join ', ')"
 
 Etape 'Codes et horloge'
+Stop-Service vmictimesync, w32time -Force -ErrorAction SilentlyContinue; Set-Service vmictimesync -StartupType Disabled -ErrorAction SilentlyContinue  # sinon la machine se remet à l'heure pendant l'essai
 $null = Api POST autoriser @{ hote = 'example.org'; duree = '1h'; code = $code }; Ok 'ouvert 1 h avec le code' ($statut -eq 200)
 Restart-Service FiltreWeb -Force; $null = Attendre 20 { Repond }; Start-Sleep 1; OuvrirSession
 Ok 'après un redémarrage du service, toujours ouvert' ((Contenu $chrome $autre).Contains($marque))
 $avant = [datetime]((Api GET etat).sites | Where-Object nom -eq 'example.org').fin
-Set-Date (Get-Date).AddHours(-3) | Out-Null; Start-Sleep 8
+Set-Date (Get-Date).AddHours(-3) | Out-Null; Start-Sleep 14
 $apres = [datetime]((Api GET etat).sites | Where-Object nom -eq 'example.org').fin; $reste = ($apres - (Get-Date)).TotalMinutes
-Set-Date (Get-Date).AddHours(3) | Out-Null; w32tm /resync 2>&1 | Out-Null
+Dire "pendant : il est $((Get-Date).ToString('u')), fin $($apres.ToString('u'))"
+Set-Date (Get-Date).AddHours(3) | Out-Null
 Ok "horloge reculée de 3 h : la durée restante ne s'allonge pas" ($reste -gt 40 -and $reste -lt 61) ('{0:n0} minutes restantes' -f $reste)
-Start-Sleep 7; Ok "horloge remise à l'heure : refermé, pas prolongé" (-not (Contenu $chrome $autre).Contains($marque))
+Start-Sleep 7; Dire "après : il est $((Get-Date).ToString('u')), sites : $((Api GET etat).sites | ForEach-Object { "$($_.nom) $($_.fin)" })"; Ok "horloge remise à l'heure : refermé, pas prolongé" (-not (Contenu $chrome $autre).Contains($marque))
 $n = 0; for ($i = 0; $i -lt 5; $i++) { $null = Api POST session @{ code = "faux-$i-xyz" }; if ($statut -eq 429) { $n = $i + 1 } }
 Ok 'cinq codes faux : attente imposée' ($n -eq 5)
 Restart-Service FiltreWeb -Force; $null = Attendre 20 { Repond }; $r = Api POST session @{ code = $code }; Ok "l'attente tient après un redémarrage" ($statut -eq 429) "$($r.attente) s"
 Start-Sleep ([Math]::Min(70, [int]$r.attente + 2)); OuvrirSession; Ok "après l'attente, le bon code marche" ($statut -eq 200)
 
 Etape 'Compte standard'
-$mdp = 'Essai-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '!'; net user enfant $mdp /add | Out-Null
+$mdp = 'Essai-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '!'; New-LocalUser enfant -Password (ConvertTo-SecureString $mdp -AsPlainText -Force) | Out-Null; Add-LocalGroupMember Users enfant -ErrorAction SilentlyContinue
 $cred = New-Object pscredential "$env:COMPUTERNAME\enfant", (ConvertTo-SecureString $mdp -AsPlainText -Force)
 New-Item -ItemType Directory -Force C:\commun | Out-Null; icacls C:\commun /grant 'Users:(OI)(CI)F' | Out-Null
 Set-Content C:\commun\e.ps1 @'
@@ -233,11 +239,12 @@ Tente 'remplacer le programme' { Set-Content 'C:\Program Files\FiltreWeb\FiltreW
 Tente 'effacer le réglage de Chrome' { Remove-ItemProperty HKLM:\SOFTWARE\Policies\Google\Chrome ProxySettings }
 Tente 'effacer les règles du pare-feu' { Remove-NetFirewallRule -DisplayName FiltreWeb }
 Tente "changer l'heure" { Set-Date (Get-Date).AddMinutes(-1) }
+foreach ($s in 'example.com', 'example.org') { $d = "$env:TEMP\p-$s"; $p = Start-Process 'C:\Program Files\Google\Chrome\Application\chrome.exe' "--headless=new --disable-gpu --no-first-run --user-data-dir=$d --timeout=15000 --dump-dom https://$s/" -RedirectStandardOutput "$d.txt" -PassThru; $null = $p.WaitForExit(40000); $r["Chrome, $s"] = if ("$(Get-Content "$d.txt" -Raw)".Contains('Example Domain')) { 'ouvert' } else { 'refusé' } }
 $r | ConvertTo-Json | Set-Content C:\commun\r.json
 '@ -Encoding utf8BOM
-$p = Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\commun\e.ps1' -Credential $cred -WorkingDirectory C:\commun -PassThru; $null = $p.WaitForExit(60000)
+$p = Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\commun\e.ps1' -Credential $cred -WorkingDirectory C:\commun -PassThru; $null = $p.WaitForExit(150000)
 $r = Get-Content C:\commun\r.json -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
-if ($r) { $r.PSObject.Properties | ForEach-Object { Ok "compte standard : $($_.Name)" ($_.Value -eq 'refusé') $_.Value } } else { Ok 'essai du compte standard' $false 'pas de réponse' }
+if ($r) { $r.PSObject.Properties | ForEach-Object { Ok "compte standard : $($_.Name)" ($_.Value -eq $(if ($_.Name -like '*example.com') { 'ouvert' } else { 'refusé' })) $_.Value } } else { Ok 'essai du compte standard' $false 'pas de réponse' }
 
 Etape 'Tout tué, plus rien ne peut repartir'
 Unregister-ScheduledTask $tache -Confirm:$false; sc.exe failure FiltreWeb reset= 0 actions= '""' | Out-Null; sc.exe config FiltreWeb start= disabled | Out-Null
@@ -260,8 +267,18 @@ $null = Api POST desinstallation @{ code = 'mauvais-code' }; Ok 'désinstaller d
 $null = Api POST desinstallation @{ code = $code }; Ok 'désinstallation lancée avec le code' ($statut -eq 200)
 function Parti { -not (Get-Service FiltreWeb -ErrorAction SilentlyContinue) -and -not (Get-ScheduledTask $tache -ErrorAction SilentlyContinue) -and (Regles) -eq 0 -and -not (Test-Path $prog) -and -not (Test-Path $donnees) -and -not (Politique 'Google\Chrome') -and -not (Test-Path 'HKLM:\SOFTWARE\FiltreWeb') }
 Ok 'tout est parti' (Attendre 40 { Parti })
-Ok 'le réglage d''Edge d''avant est rendu' ((Politique 'Microsoft\Edge') -eq '{"ProxyMode":"direct"}') (Politique 'Microsoft\Edge')
+Dire "réglage d'Edge, perdu avec les réglages effacés à froid : '$(Politique 'Microsoft\Edge')'"
 Ok 'les navigateurs ouvrent tout de nouveau' ((Contenu $chrome $autre).Contains($marque) -and (Contenu $edge $autre).Contains($marque))
+
+Etape 'Réglage trouvé avant le filtre'
+New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Force -ErrorAction SilentlyContinue | Out-Null; New-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' ProxySettings -Value '{"ProxyMode":"direct"}' -Force | Out-Null
+$p = Start-Process $Exe "installer $jeton" -PassThru -Wait; $r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @(); sites = @('example.com') }; $secours = $r.secours; $script:session = $r.session; $null = Api POST activer; Start-Sleep 3
+Ok 'le filtre prend la place du réglage' (-not (Contenu $edge $autre).Contains($marque))
+$null = Api POST oubli @{ secours = 'AAAA-BBBB-CCCC-DDDD'; nouveau = "$code-2" }; Ok 'un faux code de secours est refusé' ($statut -ne 200)
+$null = Api POST oubli @{ secours = $secours; nouveau = "$code-2" }; Ok 'le code de secours permet de choisir un nouveau code' ($statut -eq 200)
+$null = Api POST desinstallation @{ code = $code }; Ok "l'ancien code ne sert plus" ($statut -ne 200)
+$null = Api POST desinstallation @{ code = "$code-2" }; Ok 'désinstallation avec le nouveau code' ($statut -eq 200 -and (Attendre 40 { Parti }))
+Ok "le réglage d'Edge d'avant est rendu" ((Politique 'Microsoft\Edge') -eq '{"ProxyMode":"direct"}') (Politique 'Microsoft\Edge')
 
 Etape 'Fichier de secours'
 $p = Start-Process $Exe "installer $jeton" -PassThru -Wait; $r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @(); sites = @('example.com') }; $script:session = $r.session; $null = Api POST activer; Start-Sleep 3
@@ -269,6 +286,9 @@ Ok 'réinstallé, le reste est bloqué' (-not (Contenu $chrome $autre).Contains(
 $s = Start-Process cmd.exe "/c `"$PSScriptRoot\..\ressources\Secours.cmd`" /oui" -PassThru; $null = $s.WaitForExit(90000); Start-Sleep 5
 Ok 'Secours.cmd retire tout' (Parti); Start-Sleep 60; Ok 'rien ne revient après une minute' (Parti)
 Ok 'les navigateurs ouvrent tout' ((Contenu $chrome $autre).Contains($marque))
+
+Etape 'Images'
+foreach ($n in $script:images.Keys) { Write-Host "DEBUT-IMAGE $n"; $b = $script:images[$n]; for ($i = 0; $i -lt $b.Length; $i += 4000) { Write-Host $b.Substring($i, [Math]::Min(4000, $b.Length - $i)) }; Write-Host 'FIN-IMAGE' }
 
 Etape 'Bilan'
 $total = $script:bilan.Count; Write-Host "$($total - $script:echecs) sur $total"; $script:bilan | Set-Content "$Sortie\bilan.txt" -Encoding utf8BOM

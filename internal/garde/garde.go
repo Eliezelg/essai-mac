@@ -60,6 +60,7 @@ type Garde struct {
 	poses       map[string]time.Time
 	relues      map[string]bool   // règles vues en place au moins une fois
 	refuses     map[string]string // programme → erreur du pare-feu
+	liberes     map[string]bool   // programmes que l'administrateur a laissés sortir, à refermer ensuite même s'ils ne tournent pas
 	retablies   int
 	dernierTour time.Time
 }
@@ -109,6 +110,7 @@ func (g *Garde) programmes(liste []string, complet bool) {
 	}
 	if g.vus == nil {
 		g.vus, g.poses, g.refuses, g.relues = map[string]bool{}, map[string]time.Time{}, map[string]string{}, map[string]bool{}
+		g.liberes = map[string]bool{}
 	}
 	var enPlace map[string]bool
 	if complet {
@@ -116,6 +118,19 @@ func (g *Garde) programmes(liste []string, complet bool) {
 		if enPlace, err = g.Parefeu.Bloques(); err != nil {
 			g.noter("lecture du pare-feu : %v", err)
 			enPlace = nil
+		}
+		// Un programme libéré ou refermé par l'administrateur l'est tout de suite, même s'il ne tourne pas.
+		if g.Permis != nil {
+			for k := range enPlace {
+				if !PrisEnCharge(k) && g.Permis(k) {
+					liste = append(liste, k)
+				}
+			}
+			for k := range g.liberes {
+				if !g.Permis(k) {
+					liste = append(liste, k)
+				}
+			}
 		}
 	}
 	retiree := false
@@ -146,9 +161,12 @@ func (g *Garde) programmes(liste []string, complet bool) {
 				delete(g.poses, k)
 				delete(g.relues, k)
 				delete(g.refuses, k)
+				delete(enPlace, k)
+				g.liberes[k] = true
 			}
 			continue
 		}
+		delete(g.liberes, k)
 		switch {
 		case enPlace != nil && enPlace[k]:
 			if !deja {
