@@ -39,12 +39,14 @@ func titreErreurFirefox(titre string) bool {
 
 const (
 	attenteTitre  = 5 * time.Second  // le titre change un instant après le blocage
+	attenteLente  = 20 * time.Second // un navigateur qui démarre peut mettre plus longtemps à afficher la page
 	attenteRappel = 10 * time.Minute // un site refermé par la personne n'est pas reproposé avant, sauf si elle y revient
 )
 
 type suspect struct {
 	journal.Evenement
-	vu time.Time
+	vu      time.Time
+	annonce bool // une bulle a été choisie, ou écartée, pour lui
 }
 
 // tri choisit, parmi ce qui vient d'être bloqué, le site que la personne essaie d'ouvrir.
@@ -57,7 +59,7 @@ type tri struct {
 
 func (t *tri) ajouter(l []journal.Evenement, n time.Time) {
 	for _, e := range l {
-		t.suspects = append(t.suspects, suspect{e, n})
+		t.suspects = append(t.suspects, suspect{Evenement: e, vu: n})
 	}
 	if len(t.suspects) > 200 {
 		t.suspects = t.suspects[len(t.suspects)-200:]
@@ -69,16 +71,17 @@ func (t *tri) examiner(titres []string, n time.Time) (fenetre, bulle string) {
 	if t.proposes == nil {
 		t.proposes, t.bulles = map[string]time.Time{}, map[string]time.Time{}
 	}
-	montre := func(e journal.Evenement) bool {
+	// La phrase de Firefox ne nomme pas le site : elle ne compte que pour un blocage tout récent.
+	montre := func(e journal.Evenement, age time.Duration) bool {
 		for _, x := range titres {
-			if titreMontre(x, e.Hote) || strings.EqualFold(e.Navigateur, "Firefox") && e.Genre == journal.Site && titreErreurFirefox(x) {
+			if titreMontre(x, e.Hote) || age < attenteTitre+3*time.Second && strings.EqualFold(e.Navigateur, "Firefox") && e.Genre == journal.Site && titreErreurFirefox(x) {
 				return true
 			}
 		}
 		return false
 	}
 	for h, d := range t.proposes {
-		if n.Sub(d) > attenteRappel || !montre(journal.Evenement{Hote: h, Navigateur: "Firefox", Genre: journal.Site}) {
+		if n.Sub(d) > attenteRappel || !montre(journal.Evenement{Hote: h, Navigateur: "Firefox", Genre: journal.Site}, 0) {
 			delete(t.proposes, h)
 		}
 	}
@@ -87,16 +90,20 @@ func (t *tri) examiner(titres []string, n time.Time) (fenetre, bulle string) {
 		s := t.suspects[i]
 		switch {
 		case fenetre != "" && s.Hote == fenetre:
-		case montre(s.Evenement):
+		case montre(s.Evenement, n.Sub(s.vu)):
 			if _, deja := t.proposes[s.Hote]; !deja && fenetre == "" {
 				fenetre = s.Hote
 				t.proposes[s.Hote] = n
 			}
-		case n.Sub(s.vu) < attenteTitre:
+		case n.Sub(s.vu) < attenteLente:
+			if !s.annonce && n.Sub(s.vu) >= attenteTitre {
+				s.annonce = true
+				if s.Genre == journal.Site && !s.Pendant && bulle == "" && n.Sub(t.bulles[s.Hote]) > attenteRappel && n.Sub(t.bulle) > 4*time.Second {
+					bulle = s.Hote
+					t.bulles[s.Hote], t.bulle = n, n
+				}
+			}
 			reste = append(reste, s)
-		case s.Genre == journal.Site && !s.Pendant && bulle == "" && n.Sub(t.bulles[s.Hote]) > attenteRappel && n.Sub(t.bulle) > 4*time.Second:
-			bulle = s.Hote
-			t.bulles[s.Hote], t.bulle = n, n
 		}
 	}
 	for i, j := 0, len(reste)-1; i < j; i, j = i+1, j-1 {

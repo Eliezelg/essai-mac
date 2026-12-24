@@ -60,7 +60,7 @@ function Curl($url, $exe = 'curl.exe') { & $exe --noproxy '*' -s -o NUL -m 12 -w
 # Firefox, par son pilote officiel : rend le titre, ou l'erreur.
 function Firefox($url, [switch]$Fenetre) {
   $port = 4444 + (Get-Random -Maximum 400); $g = Start-Process "$env:GECKOWEBDRIVER\geckodriver.exe" "--port $port" -PassThru -WindowStyle Hidden; Start-Sleep 2
-  $o = @{ args = $(if ($Fenetre) { @() } else { @('-headless') }) }
+  $o = @{ prefs = @{ 'browser.shell.checkDefaultBrowser' = $false } }; if (-not $Fenetre) { $o.args = @('-headless') }
   try {
     $s = Invoke-RestMethod -NoProxy -Method POST "http://127.0.0.1:$port/session" -ContentType 'application/json' -Body (@{ capabilities = @{ alwaysMatch = @{ 'moz:firefoxOptions' = $o } } } | ConvertTo-Json -Depth 8) -TimeoutSec 60
     $b = "http://127.0.0.1:$port/session/$($s.value.sessionId)"; $r = ''
@@ -113,7 +113,7 @@ Ok 'Edge ouvre un site de la liste' ((Contenu $edge $essai).Contains($marque))
 Ok 'Edge bloque le reste' (-not (Contenu $edge $autre).Contains($marque))
 $f = Firefox $essai; Ok 'Firefox ouvre un site de la liste' ($f -like "page : $marque*") $f
 $f = Firefox $autre; Ok 'Firefox bloque le reste' ($f -notlike "page : $marque*") $f
-$h = "$(& curl.exe -x http://127.0.0.1:47812 -s -m 12 http://example.org/)"; Ok 'une adresse http bloquée rend la page du filtre' ($h.Contains('example.org est ferm'))
+$h = "$(& curl.exe -x http://127.0.0.1:47812 -s -m 12 -H 'Accept: text/html' http://example.org/)"; Ok 'une adresse http bloquée rend la page du filtre' ($h.Contains('example.org est ferm'))
 $h = Contenu $chrome 'http://example.org/'; Dire "la même dans Chrome : $(if ($h.Contains('example.org est ferm')) { 'page du filtre' } else { 'page d''erreur de Chrome, passé tout seul en https' })"
 foreach ($u in 'https://claude.ai/login', 'https://mail.google.com/', 'https://drive.google.com/') { $h = Contenu $chrome $u; Ok "$u répond à travers le filtre" ($h.Length -gt 3000 -and -not $h.Contains('ERR_')) "$($h.Length) caractères, titre : $([regex]::Match($h, '<title[^>]*>([^<]*)').Groups[1].Value)" }
 Dire 'bloqué pendant ces visites :'; Api GET journal | ForEach-Object { Dire "  $($_.hote) [$($_.genre)] $($_.fois)x $($_.navigateurs -join ',')" }
@@ -187,7 +187,8 @@ Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
 # Une page ouverte qui appelle des morceaux bloqués ne doit pas faire surgir de fenêtre.
 $null = Api POST sites @{ domaines = @('=www.bbc.com'); duree = '1h' }
 Start-Process $chrome ($opt + "--user-data-dir=$env:TEMP\pc3" + 'https://www.bbc.com/'); Start-Sleep 14; Photo 'page-avec-morceaux-bloques'
-Ok "pas de fenêtre pour les morceaux d'une page ouverte" ((TrouverFenetre) -eq [IntPtr]::Zero) "$(@(Api GET journal | Where-Object { $_.pendant -match 'bbc' }).Count) adresses bloquées en arrière-plan"
+Ok "pas de fenêtre pour les morceaux d'une page ouverte" ((TrouverFenetre) -eq [IntPtr]::Zero)
+OuvrirSession; $l = @(Api GET journal | Where-Object { $_.pendant -match 'bbc' }); Ok "les morceaux bloqués sont dans la liste, avec la page qui les demandait" ($l.Count -gt 0) "$($l.Count), par exemple $(($l | Select-Object -First 3).hote -join ', ')"
 Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Process $prog ouvrir; Start-Sleep 8; Photo 'fenetre-administrateur'; Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 
@@ -224,6 +225,7 @@ Restart-Service FiltreWeb -Force; $null = Attendre 20 { Repond }; $r = Api POST 
 Start-Sleep ([Math]::Min(70, [int]$r.attente + 2)); OuvrirSession; Ok "après l'attente, le bon code marche" ($statut -eq 200)
 
 Etape 'Compte standard'
+OuvrirSession; $signauxAvant = (Signaux).Count
 $mdp = 'Essai-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '!'; New-LocalUser enfant -Password (ConvertTo-SecureString $mdp -AsPlainText -Force) | Out-Null; Add-LocalGroupMember Users enfant -ErrorAction SilentlyContinue
 $cred = New-Object pscredential "$env:COMPUTERNAME\enfant", (ConvertTo-SecureString $mdp -AsPlainText -Force)
 New-Item -ItemType Directory -Force C:\commun | Out-Null; icacls C:\commun /grant 'Users:(OI)(CI)F' | Out-Null
@@ -231,20 +233,22 @@ Set-Content C:\commun\e.ps1 @'
 $r = @{}
 function Tente($n, [scriptblock]$f) { try { $ErrorActionPreference = 'Stop'; & $f | Out-Null; $r[$n] = 'PASSE' } catch { $r[$n] = 'refusé' } }
 Tente 'arrêter le service' { Stop-Service FiltreWeb }
-Tente 'tuer le service' { Get-CimInstance Win32_Service -Filter "Name='FiltreWeb'" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force } }
-Tente 'supprimer la surveillance' { Unregister-ScheduledTask 'Filtre web - veille' -Confirm:$false }
+Tente 'tuer le service' { Stop-Process -Name FiltreWeb -Force }
+Tente 'supprimer la surveillance' { Unregister-ScheduledTask 'Filtre web - veille' -Confirm:$false -ErrorAction Stop }
 Tente 'lire les réglages' { Get-Content C:\ProgramData\FiltreWeb\reglages.json }
 Tente 'écrire dans le dossier du filtre' { Set-Content C:\ProgramData\FiltreWeb\x.txt x }
 Tente 'remplacer le programme' { Set-Content 'C:\Program Files\FiltreWeb\FiltreWeb.exe' x }
 Tente 'effacer le réglage de Chrome' { Remove-ItemProperty HKLM:\SOFTWARE\Policies\Google\Chrome ProxySettings }
-Tente 'effacer les règles du pare-feu' { Remove-NetFirewallRule -DisplayName FiltreWeb }
+Tente 'effacer les règles du pare-feu' { Remove-NetFirewallRule -DisplayName FiltreWeb -ErrorAction Stop }
 Tente "changer l'heure" { Set-Date (Get-Date).AddMinutes(-1) }
-foreach ($s in 'example.com', 'example.org') { $d = "$env:TEMP\p-$s"; $p = Start-Process 'C:\Program Files\Google\Chrome\Application\chrome.exe' "--headless=new --disable-gpu --no-first-run --user-data-dir=$d --timeout=15000 --dump-dom https://$s/" -RedirectStandardOutput "$d.txt" -PassThru; $null = $p.WaitForExit(40000); $r["Chrome, $s"] = if ("$(Get-Content "$d.txt" -Raw)".Contains('Example Domain')) { 'ouvert' } else { 'refusé' } }
-$r | ConvertTo-Json | Set-Content C:\commun\r.json
+foreach ($s in 'example.com', 'example.org') { $d = "C:\commun\p-$s"; $p = Start-Process 'C:\Program Files\Google\Chrome\Application\chrome.exe' "--headless=new --disable-gpu --no-first-run --user-data-dir=$d --timeout=15000 --dump-dom https://$s/" -RedirectStandardOutput "$d.txt" -RedirectStandardError "C:\commun\$s.err" -PassThru; $null = $p.WaitForExit(40000); $r["Chrome, $s"] = if ("$(Get-Content "$d.txt" -Raw)".Contains('Example Domain')) { 'ouvert' } else { 'refusé' } }
+$r | ConvertTo-Json | Set-Content C:\commun\r.json -Encoding UTF8
 '@ -Encoding utf8BOM
 $p = Start-Process powershell.exe '-NoProfile -ExecutionPolicy Bypass -File C:\commun\e.ps1' -Credential $cred -WorkingDirectory C:\commun -PassThru; $null = $p.WaitForExit(150000)
-$r = Get-Content C:\commun\r.json -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+$r = Get-Content C:\commun\r.json -Raw -Encoding utf8 -ErrorAction SilentlyContinue | ConvertFrom-Json
 if ($r) { $r.PSObject.Properties | ForEach-Object { Ok "compte standard : $($_.Name)" ($_.Value -eq $(if ($_.Name -like '*example.com') { 'ouvert' } else { 'refusé' })) $_.Value } } else { Ok 'essai du compte standard' $false 'pas de réponse' }
+if ($r.'Chrome, example.com' -ne 'ouvert') { Get-Content C:\commun\example.com.err -Tail 6 -ErrorAction SilentlyContinue | ForEach-Object { Dire $_ } }
+Start-Sleep 2; OuvrirSession; Ok 'rien n''a bougé sous le compte standard' ((Service) -and (Regles) -gt 0 -and (Get-ScheduledTask $tache -ErrorAction SilentlyContinue) -and (Signaux).Count -eq $signauxAvant) "$((Signaux).Count) signaux, $signauxAvant avant"
 
 Etape 'Tout tué, plus rien ne peut repartir'
 Unregister-ScheduledTask $tache -Confirm:$false; sc.exe failure FiltreWeb reset= 0 actions= '""' | Out-Null; sc.exe config FiltreWeb start= disabled | Out-Null
@@ -275,9 +279,9 @@ New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Force -ErrorAction SilentlyCo
 $p = Start-Process $Exe "installer $jeton" -PassThru -Wait; $r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @(); sites = @('example.com') }; $secours = $r.secours; $script:session = $r.session; $null = Api POST activer; Start-Sleep 3
 Ok 'le filtre prend la place du réglage' (-not (Contenu $edge $autre).Contains($marque))
 $null = Api POST oubli @{ secours = 'AAAA-BBBB-CCCC-DDDD'; nouveau = "$code-2" }; Ok 'un faux code de secours est refusé' ($statut -ne 200)
-$null = Api POST oubli @{ secours = $secours; nouveau = "$code-2" }; Ok 'le code de secours permet de choisir un nouveau code' ($statut -eq 200)
+$r = Api POST oubli @{ secours = $secours; nouveau = "$code-2" }; $script:session = $r.session; Ok 'le code de secours permet de choisir un nouveau code' ($statut -eq 200)
 $null = Api POST desinstallation @{ code = $code }; Ok "l'ancien code ne sert plus" ($statut -ne 200)
-$null = Api POST desinstallation @{ code = "$code-2" }; Ok 'désinstallation avec le nouveau code' ($statut -eq 200 -and (Attendre 40 { Parti }))
+$null = Api POST desinstallation @{ code = "$code-2" }; Dire "réponse $statut"; Ok 'désinstallation avec le nouveau code' ($statut -eq 200 -and (Attendre 40 { Parti }))
 Ok "le réglage d'Edge d'avant est rendu" ((Politique 'Microsoft\Edge') -eq '{"ProxyMode":"direct"}') (Politique 'Microsoft\Edge')
 
 Etape 'Fichier de secours'

@@ -60,6 +60,16 @@ func TestQuandProposer(t *testing.T) {
 	verifier("site ouvert dans un onglet caché", []string{"Nouvel onglet - Google Chrome"}, "", "www.lemonde.fr")
 
 	x = tri{}
+	x.ajouter(ev("lent.fr", "Chrome", journal.Site, false), n)
+	n = n.Add(8 * time.Second)
+	verifier("navigateur lent : une bulle d'abord", nil, "", "lent.fr")
+	n = n.Add(8 * time.Second)
+	verifier("puis la fenêtre quand la page se montre", []string{"lent.fr - Google Chrome"}, "lent.fr", "")
+	x.ajouter(ev("vieux.fr", "Chrome", journal.Site, false), n)
+	n = n.Add(25 * time.Second)
+	verifier("trop tard", []string{"lent.fr - Google Chrome"}, "", "")
+
+	x = tri{}
 	x.ajouter(ev("www.lemonde.fr", "Firefox", journal.Site, false), n)
 	verifier("Firefox", []string{"Problem loading page — Mozilla Firefox"}, "www.lemonde.fr", "")
 	x.ajouter(append(ev("a.com", "Chrome", journal.Site, false), ev("b.com", "Chrome", journal.Site, false)...), n)
