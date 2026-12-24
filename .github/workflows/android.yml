@@ -1,0 +1,65 @@
+name: Android
+# Application, serveur d'essai et résultats passent chiffrés : rien de lisible dans ce dépôt public.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths: [".github/workflows/android.yml", "coffre.mjs"]
+permissions:
+  contents: read
+jobs:
+  android:
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [26, 34, 36]
+    name: "Android API ${{ matrix.api }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: familink, POSTGRES_PASSWORD: familink, POSTGRES_DB: familink_e2e }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Clé à usage unique
+        run: node boite.mjs cle
+      - uses: actions/upload-artifact@v4
+        with: { name: "cle-android-${{ matrix.api }}", path: publique.pem, retention-days: 1 }
+      - name: Accélération de l'émulateur
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Outil d'essai
+        run: curl -sSfL -o /tmp/m.zip https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.14.0/maestro.zip && unzip -q /tmp/m.zip
+      - name: Réception
+        run: |
+          node coffre.mjs attendre "${{ github.run_id }}-${{ matrix.api }}.cle" envois-android cle.bin
+          node coffre.mjs ouvrir cle.bin privee.pem cle.txt && rm privee.pem
+          git fetch -q --depth 1 origin envois-android && git show "FETCH_HEAD:${{ github.run_id }}.bin" > charge.bin
+          mkdir charge && openssl enc -d -aes-256-ctr -pbkdf2 -pass file:cle.txt -in charge.bin | tar xz -C charge && rm cle.txt charge.bin
+      - name: Essai
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disk-size: 6G
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
+          script: cd charge && bash essai.sh ${{ matrix.api }}
+      - name: Résultats chiffrés
+        if: always()
+        run: tar czf r.tgz -C charge sortie && node coffre.mjs sceller r.tgz charge/retour.pem resultats.bin
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "resultats-android-${{ matrix.api }}", path: resultats.bin, retention-days: 1, compression-level: 0 }
