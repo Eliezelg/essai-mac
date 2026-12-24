@@ -40,6 +40,7 @@ jobs:
       - name: Outil d'essai
         run: curl -sSfL -o /tmp/m.zip https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.14.0/maestro.zip && unzip -q /tmp/m.zip
       - name: Réception
+        env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
           node coffre.mjs attendre "${{ github.run_id }}-${{ matrix.api }}.cle" envois-android cle.bin
           node coffre.mjs ouvrir cle.bin privee.pem cle.txt && rm privee.pem

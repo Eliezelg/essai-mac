@@ -20,6 +20,7 @@ if (mode === "sceller") { // fichier, clé publique, sortie
   for (let i = 0; i < 90; i++) {
     const r = await fetch(u, { headers: { authorization: `Bearer ${process.env.GITHUB_TOKEN}`, accept: "application/vnd.github.raw+json" } });
     if (r.ok) { fs.writeFileSync(c, Buffer.from(await r.arrayBuffer())); console.log("reçu"); process.exit(0); }
+    if (r.status !== 404) console.log(`réponse ${r.status}`);
     await new Promise((f) => setTimeout(f, 10000));
   }
   console.error("rien reçu"); process.exit(1);
