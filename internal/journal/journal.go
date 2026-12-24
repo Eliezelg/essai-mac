@@ -27,10 +27,17 @@ const (
 	Mesure  Genre = "mesure"  // mesure d'audience ou publicité
 )
 
+// Les navigateurs appellent ces adresses d'eux-mêmes, à chaque démarrage : elles ne sont pas annoncées. Si la personne
+// en ouvre une, Demande la range parmi les sites.
+var appelsDuNavigateur = []string{"www.google.com", "www.gstatic.com", "gstatic.com", "www.bing.com", "www.msn.com", "assets.msn.com", "www.googleapis.com", "googleapis.com"}
+
 // GenreDe classe une adresse.
 func GenreDe(hote string) Genre {
 	if regles.EstMesure(hote) {
 		return Mesure
+	}
+	if slices.Contains(appelsDuNavigateur, hote) {
+		return Element
 	}
 	d := regles.DomaineEntier(hote)
 	if hote == d || hote == "www."+d || hote == "m."+d {

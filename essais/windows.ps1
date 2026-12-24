@@ -155,14 +155,15 @@ $null = Api POST sites @{ domaines = @('example.org'); duree = '1h' }; Ok 'débl
 $i = ((Api GET etat).sites | Where-Object nom -eq 'example.org').id; $null = Api DELETE "sites/$i"; Ok 'refermé tout de suite' (-not (Contenu $chrome $autre).Contains($marque))
 
 Etape "Fenêtre d'autorisation"
-Start-Process $prog icone; Start-Sleep 4
+$env:FILTRE_TRACE = "$env:TEMP\trace.txt"; $ic = Start-Process $prog icone -PassThru -RedirectStandardError "$env:TEMP\err.txt"; Start-Sleep 4
 function TrouverFenetre { [F]::FindWindow('FiltreWebSite', [NullString]::Value) }
 function Cliquer($f, $id) { $null = [F]::PostMessage($f, 0x0111, [IntPtr]$id, [F]::GetDlgItem($f, $id)) }
 function EssaiFenetre($nom, $lancer, $hote, $bouton, $heures) {
   & $lancer
   $vu = Attendre 20 { (TrouverFenetre) -ne [IntPtr]::Zero }; Start-Sleep 1; Photo "fenetre-$nom"
   Dire "titres : $(([F]::Titres() | Where-Object { $_ -match 'Chrome|Edge|Firefox|Filtre' }) -join ' | ')"
-  Ok "$nom : la fenêtre s'affiche" $vu; if (-not $vu) { return }
+  Ok "$nom : la fenêtre s'affiche" $vu "programme de l'icône $(if ($ic.HasExited) { "arrêté, code $($ic.ExitCode)" } else { 'en marche' })"
+  if (-not $vu) { Get-Content "$env:TEMP\trace.txt" -Tail 25 | ForEach-Object { Dire $_ }; Get-Content "$env:TEMP\err.txt" | Select-Object -First 40 | ForEach-Object { Dire $_ }; return }
   $f = TrouverFenetre; $t = [F]::Texte([F]::GetDlgItem($f, 111)); Ok "$nom : elle nomme le site" ($t -eq "$hote est fermé") $t
   Cliquer $f $bouton; Start-Sleep 1; Ok "$nom : sans code, rien ne s'ouvre" ([F]::Texte([F]::GetDlgItem($f, 113)) -ne '') ([F]::Texte([F]::GetDlgItem($f, 113)))
   $null = [F]::SendMessage([F]::GetDlgItem($f, 110), 0x000C, [IntPtr]::Zero, 'Mauvais-code'); Cliquer $f $bouton; Start-Sleep 3
@@ -188,7 +189,7 @@ Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
 $null = Api POST sites @{ domaines = @('=www.bbc.com'); duree = '1h' }
 Start-Process $chrome ($opt + "--user-data-dir=$env:TEMP\pc3" + 'https://www.bbc.com/'); Start-Sleep 14; Photo 'page-avec-morceaux-bloques'
 Ok "pas de fenêtre pour les morceaux d'une page ouverte" ((TrouverFenetre) -eq [IntPtr]::Zero)
-OuvrirSession; $l = @(Api GET journal | Where-Object { $_.pendant -match 'bbc' }); Ok "les morceaux bloqués sont dans la liste, avec la page qui les demandait" ($l.Count -gt 0) "$($l.Count), par exemple $(($l | Select-Object -First 3).hote -join ', ')"
+OuvrirSession; $tout = @(Api GET journal); Dire "journal : réponse $statut, $($tout.Count) adresses ; $(($tout | Select-Object -First 8 | ForEach-Object { "$($_.hote)<$($_.pendant)" }) -join ' ')"; $l = @($tout | Where-Object { $_.pendant -match 'bbc' }); Ok "les morceaux bloqués sont dans la liste, avec la page qui les demandait" ($l.Count -gt 0) "$($l.Count), par exemple $(($l | Select-Object -First 3).hote -join ', ')"
 Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Process $prog ouvrir; Start-Sleep 8; Photo 'fenetre-administrateur'; Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 

@@ -81,18 +81,32 @@ function Signaux { @((Api GET etat).alerte.historique.genre) }
 $env:FILTRE_TRACE = "$env:TEMP\trace.txt"
 $p = Start-Process $Exe "installer $jeton" -PassThru -Wait
 $r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @(); sites = @('example.com') }; $script:session = $r.session; $null = Api POST activer; Start-Sleep 3
-Get-CimInstance Win32_Process -Filter "Name='FiltreWeb.exe'" | ForEach-Object { Dire "$($_.ProcessId) session $($_.SessionId) $($_.CommandLine)" }
-Get-CimInstance Win32_Process -Filter "Name='FiltreWeb.exe'" | Where-Object CommandLine -like '*icone*' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }; Start-Sleep 1
 $ic = Start-Process $prog icone -PassThru -RedirectStandardError "$env:TEMP\err.txt"; Start-Sleep 4
-$opt = @('--no-first-run', '--no-default-browser-check', '--disable-sync', '--window-size=900,650')
-for ($i = 0; $i -lt 16; $i++) {
-  $u = @('http://example.net/', 'https://fr.wikipedia.org/', 'http://example.edu/', 'https://www.mozilla.org/')[$i % 4]; $n = @($chrome, $edge)[[int]($i -ge 8)]
-  Start-Process $n ($opt + "--user-data-dir=$env:TEMP\b$i" + $u); $t = Get-Date
-  $vu = Attendre 20 { [F]::FindWindow('FiltreWebSite', [NullString]::Value) -ne [IntPtr]::Zero }
-  Ok "$i $u" $vu "$([int]((Get-Date) - $t).TotalMilliseconds) ms, icône vivante : $(-not $ic.HasExited)"
-  if (-not $vu) { Dire ([F]::Titres() -join ' | ') }
-  Get-Process chrome, msedge -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
-  $f = [F]::FindWindow('FiltreWebSite', [NullString]::Value); if ($f -ne [IntPtr]::Zero) { $null = [F]::PostMessage($f, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }; Start-Sleep 2
+function TrouverFenetre { [F]::FindWindow('FiltreWebSite', [NullString]::Value) }
+function Cliquer($f, $id) { $null = [F]::PostMessage($f, 0x0111, [IntPtr]$id, [F]::GetDlgItem($f, $id)) }
+function EssaiFenetre($nom, $lancer, $hote, $bouton, $heures) {
+  & $lancer
+  $vu = Attendre 20 { (TrouverFenetre) -ne [IntPtr]::Zero }; Start-Sleep 1; Photo "fenetre-$nom"
+  Dire "titres : $(([F]::Titres() | Where-Object { $_ -match 'Chrome|Edge|Firefox|Filtre' }) -join ' | ')"
+  Ok "$nom : la fenêtre s'affiche" $vu "programme de l'icône $(if ($ic.HasExited) { "arrêté, code $($ic.ExitCode)" } else { 'en marche' })"
+  if (-not $vu) { Get-Content "$env:TEMP\trace.txt" -Tail 25 | ForEach-Object { Dire $_ }; Get-Content "$env:TEMP\err.txt" | Select-Object -First 40 | ForEach-Object { Dire $_ }; return }
+  $f = TrouverFenetre; $t = [F]::Texte([F]::GetDlgItem($f, 111)); Ok "$nom : elle nomme le site" ($t -eq "$hote est fermé") $t
+  Cliquer $f $bouton; Start-Sleep 1; Ok "$nom : sans code, rien ne s'ouvre" ([F]::Texte([F]::GetDlgItem($f, 113)) -ne '') ([F]::Texte([F]::GetDlgItem($f, 113)))
+  $null = [F]::SendMessage([F]::GetDlgItem($f, 110), 0x000C, [IntPtr]::Zero, 'Mauvais-code'); Cliquer $f $bouton; Start-Sleep 3
+  Ok "$nom : mauvais code refusé" ([F]::Texte([F]::GetDlgItem($f, 113)) -like '*pas le bon code*'); Photo "fenetre-$nom-mauvais-code"
+  $null = [F]::SendMessage([F]::GetDlgItem($f, 110), 0x000C, [IntPtr]::Zero, $code); Cliquer $f $bouton; Start-Sleep 3; Photo "fenetre-$nom-ouvert"
+  Ok "$nom : ouvert avec le code" ([F]::Texte([F]::GetDlgItem($f, 111)) -like '*est ouvert') ([F]::Texte([F]::GetDlgItem($f, 112)))
+  $x = (Api GET etat).sites | Where-Object { $hote.EndsWith($_.nom) } | Select-Object -Last 1
+  if ($heures) { $d = ([datetime]$x.fin - (Get-Date)).TotalHours; Ok "$nom : pour $heures h" ([Math]::Abs($d - $heures) -lt 0.05) ('{0:n2} h' -f $d) } else { Ok "$nom : pour toujours" ($x -and -not $x.fin) }
+  Ok "$nom : la fenêtre se ferme toute seule" (Attendre 10 { (TrouverFenetre) -eq [IntPtr]::Zero })
 }
-Etape 'Trace'; Get-Content "$env:TEMP\trace.txt" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
-Etape 'Erreurs'; Get-Content "$env:TEMP\err.txt" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+$opt = @('--no-first-run', '--no-default-browser-check', '--disable-sync', '--window-size=900,650')
+
+$i = 0
+foreach ($h in 'www.mozilla.org', 'www.lemonde.fr', 'fr.wikipedia.org', 'www.gnu.org', 'www.debian.org', 'www.python.org', 'nodejs.org', 'www.ietf.org') {
+  $i++; $u = "http://exemple$i.example.net/"
+  EssaiFenetre "ouvert $i" { Start-Process $edge ($opt + "--user-data-dir=$env:TEMP\e$i" + "https://$h/") } $h 102 0
+  Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+  EssaiFenetre "http $i" { Start-Process $chrome ($opt + "--user-data-dir=$env:TEMP\c$i" + "http://$(@('example.net','example.edu','neverssl.com','www.w3.org','www.gutenberg.org','info.cern.ch','www.kernel.org','www.iana.org')[$i-1])/") } @('example.net','example.edu','neverssl.com','www.w3.org','www.gutenberg.org','info.cern.ch','www.kernel.org','www.iana.org')[$i-1] 102 0
+  Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+}

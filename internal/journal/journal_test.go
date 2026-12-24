@@ -54,3 +54,11 @@ func TestAttendre(t *testing.T) {
 		t.Fatal("blocage non annoncé")
 	}
 }
+
+func TestAppelsDuNavigateur(t *testing.T) {
+	for h, g := range map[string]Genre{"www.google.com": Element, "www.bing.com": Element, "www.lemonde.fr": Site, "cdn.exemple.fr": Element} {
+		if GenreDe(h) != g {
+			t.Errorf("%s : %s", h, GenreDe(h))
+		}
+	}
+}
