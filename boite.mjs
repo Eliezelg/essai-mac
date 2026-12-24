@@ -12,8 +12,8 @@ if (mode === "cle") {
 } else if (mode === "recevoir") {
   const u = `https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/contents/${nom}.json?ref=envois`;
   for (let i = 0; i < 60; i++) {
-    const r = await fetch(u, { headers: { authorization: `Bearer ${process.env.GITHUB_TOKEN}`, accept: "application/vnd.github.raw+json" } });
-    if (r.ok) {
+    const r = await fetch(u, { headers: { authorization: `Bearer ${process.env.GITHUB_TOKEN}`, accept: "application/vnd.github.raw+json" } }).catch((e) => console.log("réseau :", e.cause?.code ?? e.message));
+    if (r?.ok) {
       const e = await r.json(), b = (x) => Buffer.from(x, "base64");
       const s = crypto.privateDecrypt({ key: fs.readFileSync("privee.pem"), oaepHash: "sha256" }, b(e.k));
       const c = crypto.createDecipheriv("aes-256-gcm", s, b(e.iv)); c.setAuthTag(b(e.t));
