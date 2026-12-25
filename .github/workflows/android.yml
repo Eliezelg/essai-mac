@@ -42,10 +42,10 @@ jobs:
       - name: Réception
         env: { GITHUB_TOKEN: "${{ github.token }}" }
         run: |
-          node coffre.mjs attendre "${{ github.run_id }}-${{ matrix.api }}.cle" envois-android cle.bin
+          node coffre.mjs attendre "${{ github.run_id }}-${{ matrix.api }}.cle" envois-android cle.b64 && base64 -d cle.b64 > cle.bin && wc -c cle.bin
           node coffre.mjs ouvrir cle.bin privee.pem cle.txt && rm privee.pem
           git fetch -q --depth 1 origin envois-android && git show "FETCH_HEAD:${{ github.run_id }}.bin" > charge.bin
-          mkdir charge && openssl enc -d -aes-256-ctr -pbkdf2 -pass file:cle.txt -in charge.bin | tar xz -C charge && rm cle.txt charge.bin
+          mkdir charge && openssl enc -d -aes-256-ctr -pbkdf2 -pass file:cle.txt -in charge.bin | xz -d | tar x -C charge && rm cle.txt charge.bin
       - name: Essai
         uses: reactivecircus/android-emulator-runner@v2
         with:
