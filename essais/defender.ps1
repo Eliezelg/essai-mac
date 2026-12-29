@@ -1,10 +1,10 @@
 # Installe, emploie et retire le filtre pendant que Defender surveille vraiment. Les machines de GitHub l'éteignent :
 # le script rallume leur protection, et vérifie qu'elle agit, avant de commencer. À lancer sur une machine jetable.
 # -Ancien essaie un programme de la version 3, comme témoin. Aucun fichier n'est envoyé à Microsoft.
-param([string]$Msi = '', [string]$Ancien = '', [int]$Attente = 240, [switch]$Detache)
+param([string]$Msi = '', [string]$Ancien = '', [int]$Attente = 20, [switch]$Detache)
 if ($Detache) {
-  # Defender prend provjobd, l'agent de GitHub, pour un virus et l'arrête, avec tout ce qu'il a lancé. L'essai tourne donc à part ;
-  # cette étape ne fait que l'attendre.
+  # Defender prend provjobd, l'agent de GitHub, pour un virus. Moins de deux minutes plus tard, la machine ne répond plus : l'essai
+  # tourne à part et reste court.
   $j = "$env:TEMP\essai-defender.log"; $l = "$env:TEMP\essai-defender.ps1"; $a = if ($Ancien) { "-Ancien '$Ancien'" } else { "-Msi '$((Resolve-Path $Msi).Path)'" }
   $e = foreach ($n in 'GH_TOKEN', 'MACHINE', 'GITHUB_REPOSITORY', 'GITHUB_SHA') { "`$env:$n = '$([Environment]::GetEnvironmentVariable($n))'" }
   "$($e -join "`n")`n& '$PSCommandPath' $a *> '$j'`n`"FIN `$LASTEXITCODE`" | Add-Content '$j'" | Set-Content $l -Encoding utf8BOM
@@ -99,7 +99,7 @@ $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
 foreach ($u in 'https://example.com/', 'https://example.org/') { $c = Start-Process $chrome "--headless=new --no-first-run --user-data-dir=$env:TEMP\d --timeout=15000 --dump-dom $u" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$env:TEMP\d.txt" -RedirectStandardError "$env:TEMP\d.err"; $null = $c.WaitForExit(40000); Write-Host "      $u : $(if ("$(Get-Content "$env:TEMP\d.txt" -Raw)".Contains('Example Domain')) { 'ouvert' } else { 'bloqué' })" }
 Publier 'navigateur essayé'; Restart-Service FiltreWeb -Force -ErrorAction SilentlyContinue; Publier 'service redémarré'
 $s = (Get-CimInstance Win32_Service -Filter "Name='FiltreWeb'").ProcessId; if ($s) { Stop-Process -Id $s -Force }; Publier 'programme tué'
-$null = Attendre $Attente { (Alertes $nous).Count -gt 0 } # Defender juge parfois après coup
+$null = Attendre $Attente { $k = (Alertes $nous).Count; Publier "surveillance : $k détection(s) du filtre"; Start-Sleep 4; $k -gt 0 } # Defender juge parfois après coup
 Ok 'le filtre marche encore' ((Test-Path $prog) -and (Repond))
 
 if (-not $Ancien) {
@@ -114,3 +114,4 @@ Ok 'Defender surveillait encore à la fin' ((Surveille) -and (Reagit 'essai-apre
 if ($Ancien) { Write-Host "TEMOIN 3.1.1 : $n détection(s)"; Publier "TEMOIN 3.1.1 : $n détection(s)"; exit 0 }
 Ok 'Defender allumé : aucune détection' ($n -eq 0) "$n"
 if ($script:echecs) { exit 1 }
+exit 0
