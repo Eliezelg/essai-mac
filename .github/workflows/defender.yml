@@ -1,0 +1,47 @@
+name: Essai avec Defender allumé
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [filtre-windows]
+    paths: ['**.go', 'ressources/**', 'essais/defender.ps1', '.github/workflows/defender.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  defender:
+    runs-on: ${{ matrix.systeme }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        systeme: [windows-2025, windows-2022]
+        version: [nouvelle, temoin]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Le témoin est la version 3.1.1, que Defender a arrêtée sur un vrai PC.
+          ref: ${{ matrix.version == 'temoin' && '4cf191aa2ee522727750ddc328476326a9d38bbe' || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          path: actuel
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Construction
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'; $PSNativeCommandUseErrorActionPreference = $true
+          go build -trimpath -ldflags "-s -w -H windowsgui" -o sortie/FiltreWeb.exe .
+          if ('${{ matrix.version }}' -eq 'nouvelle') {
+            & "$env:WIX\bin\candle.exe" -nologo -arch x64 "-dVersion=4.0.0" -o sortie/FiltreWeb.wixobj ressources/filtre.wxs
+            & "$env:WIX\bin\light.exe" -nologo -sice:ICE43 -sice:ICE57 -o sortie/FiltreWeb.msi sortie/FiltreWeb.wixobj
+          }
+        env:
+          CGO_ENABLED: 0
+      - name: Installation, usage et retrait sous surveillance
+        shell: pwsh
+        run: |
+          if ('${{ matrix.version }}' -eq 'temoin') { ./actuel/essais/defender.ps1 -Ancien (Resolve-Path sortie/FiltreWeb.exe).Path }
+          else { ./essais/defender.ps1 -Msi sortie/FiltreWeb.msi }
