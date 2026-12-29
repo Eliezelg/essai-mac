@@ -1,8 +1,17 @@
 # Installe, emploie et retire le filtre pendant que Defender surveille vraiment. Les machines de GitHub l'éteignent :
 # le script rallume leur protection, et vérifie qu'elle agit, avant de commencer. À lancer sur une machine jetable.
-# L'attente est courte : Defender prend provjobd, l'agent de GitHub, pour un virus, et la machine finit par ne plus répondre.
 # -Ancien essaie un programme de la version 3, comme témoin. Aucun fichier n'est envoyé à Microsoft.
-param([string]$Msi = '', [string]$Ancien = '', [int]$Attente = 45)
+param([string]$Msi = '', [string]$Ancien = '', [int]$Attente = 240, [switch]$Detache)
+if ($Detache) {
+  # Defender prend provjobd, l'agent de GitHub, pour un virus et l'arrête, avec tout ce qu'il a lancé. L'essai tourne donc à part ;
+  # cette étape ne fait que l'attendre.
+  $j = "$env:TEMP\essai-defender.log"; $l = "$env:TEMP\essai-defender.ps1"; $a = if ($Ancien) { "-Ancien '$Ancien'" } else { "-Msi '$((Resolve-Path $Msi).Path)'" }
+  $e = foreach ($n in 'GH_TOKEN', 'MACHINE', 'GITHUB_REPOSITORY', 'GITHUB_SHA') { "`$env:$n = '$([Environment]::GetEnvironmentVariable($n))'" }
+  "$($e -join "`n")`n& '$PSCommandPath' $a *> '$j'`n`"FIN `$LASTEXITCODE`" | Add-Content '$j'" | Set-Content $l -Encoding utf8BOM
+  $r = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$((Get-Process -Id $PID).Path)`" -NoProfile -File `"$l`"" }; Write-Host "à part : $($r.ReturnValue), $($r.ProcessId)"
+  $fin = (Get-Date).AddMinutes(12); do { Start-Sleep 5; $t = Get-Content $j -Raw -ErrorAction SilentlyContinue } until ("$t" -match 'FIN (\d*)' -or (Get-Date) -gt $fin)
+  Write-Host $t; if ("$t" -match 'FIN 0') { exit 0 }; exit 1
+}
 $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
 $prog = "$env:ProgramFiles\FiltreWeb\FiltreWeb.exe"; $code = 'essai-' + [guid]::NewGuid().ToString('N').Substring(0, 8); $jeton = 'a' * 48; $session = ''
 $script:echecs = 0
@@ -88,8 +97,8 @@ Ok 'le filtre est en route' ((Api GET etat).actif)
 Write-Host '== Usage'
 $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
 foreach ($u in 'https://example.com/', 'https://example.org/') { $c = Start-Process $chrome "--headless=new --no-first-run --user-data-dir=$env:TEMP\d --timeout=15000 --dump-dom $u" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$env:TEMP\d.txt" -RedirectStandardError "$env:TEMP\d.err"; $null = $c.WaitForExit(40000); Write-Host "      $u : $(if ("$(Get-Content "$env:TEMP\d.txt" -Raw)".Contains('Example Domain')) { 'ouvert' } else { 'bloqué' })" }
-Restart-Service FiltreWeb -Force -ErrorAction SilentlyContinue
-$s = (Get-CimInstance Win32_Service -Filter "Name='FiltreWeb'").ProcessId; if ($s) { Stop-Process -Id $s -Force }
+Publier 'navigateur essayé'; Restart-Service FiltreWeb -Force -ErrorAction SilentlyContinue; Publier 'service redémarré'
+$s = (Get-CimInstance Win32_Service -Filter "Name='FiltreWeb'").ProcessId; if ($s) { Stop-Process -Id $s -Force }; Publier 'programme tué'
 $null = Attendre $Attente { (Alertes $nous).Count -gt 0 } # Defender juge parfois après coup
 Ok 'le filtre marche encore' ((Test-Path $prog) -and (Repond))
 

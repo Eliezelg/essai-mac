@@ -48,5 +48,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MACHINE: ${{ matrix.systeme }} ${{ matrix.version }}
         run: |
-          if ('${{ matrix.version }}' -eq 'temoin') { ./actuel/essais/defender.ps1 -Ancien (Resolve-Path sortie/FiltreWeb.exe).Path }
-          else { ./essais/defender.ps1 -Msi sortie/FiltreWeb.msi }
+          if ('${{ matrix.version }}' -eq 'temoin') { ./actuel/essais/defender.ps1 -Detache -Ancien (Resolve-Path sortie/FiltreWeb.exe).Path }
+          else { ./essais/defender.ps1 -Detache -Msi sortie/FiltreWeb.msi }
