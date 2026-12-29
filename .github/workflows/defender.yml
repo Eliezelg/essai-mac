@@ -1,10 +1,9 @@
 name: Essai avec Defender allumé
 
+# À la main seulement. Le 29 décembre 2026, la 3.1.1 n'y a pas été arrêtée, alors qu'elle l'avait été sur un vrai PC : une réussite
+# ici ne prouve donc pas que Defender acceptera le filtre ailleurs. Et ces machines cessent souvent de répondre en route.
 on:
   workflow_dispatch:
-  push:
-    branches: [filtre-windows]
-    paths: ['**.go', 'ressources/**', 'essais/defender.ps1', '.github/workflows/defender.yml']
 
 permissions:
   contents: read
