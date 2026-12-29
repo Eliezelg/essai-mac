@@ -3,7 +3,7 @@
 # -Ancien essaie un programme de la version 3, comme témoin. Aucun fichier n'est envoyé à Microsoft.
 param([string]$Msi = '', [string]$Ancien = '', [int]$Attente = 240)
 $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
-$prog = "$env:ProgramFiles\FiltreWeb\FiltreWeb.exe"; $code = 'essai-' + [guid]::NewGuid().ToString('N').Substring(0, 8); $jeton = [guid]::NewGuid().ToString('N'); $session = ''
+$prog = "$env:ProgramFiles\FiltreWeb\FiltreWeb.exe"; $code = 'essai-' + [guid]::NewGuid().ToString('N').Substring(0, 8); $jeton = 'a' * 48; $session = ''
 $script:echecs = 0
 function Ok($nom, $vrai, $detail = '') { if (-not $vrai) { $script:echecs++ }; Write-Host "$(if ($vrai) { 'ok   ' } else { 'ECHEC' }) $nom ($detail)" }
 function Attendre($s, [scriptblock]$f) { $fin = (Get-Date).AddSeconds($s); do { if (& $f) { return $true }; Start-Sleep 1 } while ((Get-Date) -lt $fin); return $false }
@@ -13,6 +13,13 @@ function Api($methode, $chemin, $corps) {
   try { return Invoke-RestMethod @p } catch { return $null }
 }
 function Repond { $null -ne (Api GET evenements) }
+# Lance un programme sans lui prêter notre sortie, et sans l'attendre plus que prévu : rend son code, ou « bloqué ».
+function Lancer($exe, $args_, $s) {
+  $n = "$env:TEMP\sortie-" + [guid]::NewGuid().ToString('N')
+  try { $x = Start-Process $exe $args_ -PassThru -RedirectStandardOutput "$n.txt" -RedirectStandardError "$n.err" -ErrorAction Stop } catch { return "refusé : $_" }
+  $null = $x.Handle; if (-not $s) { return 'lancé' }
+  if ($x.WaitForExit($s * 1000)) { return "$($x.ExitCode)" }; Stop-Process -Id $x.Id -Force -ErrorAction SilentlyContinue; return 'bloqué'
+}
 # Le service de Defender redémarre quand on change ses réglages : on réessaie au lieu de prendre une panne pour un « rien ».
 function Insister([scriptblock]$f, $s = 180) { $fin = (Get-Date).AddSeconds($s); while ($true) { try { return & $f } catch { if ((Get-Date) -gt $fin) { Write-Host "      Defender ne répond pas : $_"; exit 1 }; Start-Sleep 3 } } }
 # Deux sources : la liste de Defender et son journal (1116 : menace vue, 1117 : menace traitée).
@@ -54,14 +61,14 @@ if ($script:echecs) {
 }
 
 Write-Host '== Installation'
-if ($Ancien) { $i = Start-Process $Ancien "installer $jeton" -PassThru; $null = $i.WaitForExit(120000) }
+if ($Ancien) { $x = Lancer $Ancien "installer $jeton" 120; Ok 'installé' ($x -eq '0') "code $x, $(Get-Content $env:SystemRoot\Temp\FiltreWeb-installation.txt -ErrorAction SilentlyContinue)" }
 else {
-  $i = Start-Process msiexec "/i `"$((Resolve-Path $Msi).Path)`" /qn /norestart" -PassThru -Wait; Ok 'paquet installé' ($i.ExitCode -eq 0) "code $($i.ExitCode)"; $null = Attendre 30 { Repond }
-  $h = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes($jeton))).ToLower(); $null = Start-Process $prog "premier-code $h" -PassThru -Wait
+  $x = Lancer msiexec "/i `"$((Resolve-Path $Msi).Path)`" /qn /norestart" 180; Ok 'paquet installé' ($x -eq '0') "code $x"; $null = Attendre 30 { Repond }
+  $h = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes($jeton))).ToLower(); $x = Lancer $prog "premier-code $h" 30; Ok 'premier code permis' ($x -eq '0') "code $x"
 }
 $null = Attendre 30 { Repond }
 $r = Api POST installation @{ jeton = $jeton; code = $code; modeles = @('claude', 'gmail', 'drive', 'meet' | Where-Object { -not $Ancien -or $_ -ne 'meet' }); sites = @('example.com') }; $script:session = $r.session; $null = Api POST activer
-Start-Process $prog 'icone' -ErrorAction SilentlyContinue
+$null = Lancer $prog 'icone' 0
 Ok 'le filtre est en route' ((Api GET etat).actif)
 
 Write-Host '== Usage'
@@ -75,8 +82,9 @@ Ok 'le filtre marche encore' ((Test-Path $prog) -and (Repond))
 if (-not $Ancien) {
   Write-Host '== Retrait'
   $script:session = (Api POST session @{ code = $code }).session; $null = Api POST desinstallation @{ code = $code }
-  Ok 'retiré avec le code' (Attendre 60 { -not (Test-Path $prog) -and -not (Get-Service FiltreWeb -ErrorAction SilentlyContinue) }); Start-Sleep 20
+  Ok 'retiré avec le code' (Attendre 60 { -not (Test-Path $prog) -and -not (Get-Service FiltreWeb -ErrorAction SilentlyContinue) }); Ok "l'icône s'est fermée d'elle-même" (Attendre 20 { -not (Get-Process FiltreWeb -ErrorAction SilentlyContinue) })
 }
+Get-Process FiltreWeb -ErrorAction SilentlyContinue | Where-Object SessionId -ne 0 | Stop-Process -Force -ErrorAction SilentlyContinue
 $l = Alertes $nous; $n = $l.Count; $l | ForEach-Object { Write-Host "      $($_.Substring(0, [Math]::Min(700, $_.Length)))" }
 Ok 'Defender surveillait encore à la fin' ((Surveille) -and (Reagit 'essai-apres' 90))
 if ($Ancien) { Write-Host "TEMOIN 3.1.1 : $n détection(s)"; exit 0 }

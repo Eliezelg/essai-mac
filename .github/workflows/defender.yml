@@ -42,6 +42,7 @@ jobs:
           CGO_ENABLED: 0
       - name: Installation, usage et retrait sous surveillance
         shell: pwsh
+        timeout-minutes: 15
         run: |
           if ('${{ matrix.version }}' -eq 'temoin') { ./actuel/essais/defender.ps1 -Ancien (Resolve-Path sortie/FiltreWeb.exe).Path }
           else { ./essais/defender.ps1 -Msi sortie/FiltreWeb.msi }
