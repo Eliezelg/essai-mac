@@ -1,7 +1,8 @@
 # Installe, emploie et retire le filtre pendant que Defender surveille vraiment. Les machines de GitHub l'éteignent :
 # le script rallume leur protection, et vérifie qu'elle agit, avant de commencer. À lancer sur une machine jetable.
+# L'attente est courte : Defender prend provjobd, l'agent de GitHub, pour un virus, et la machine finit par ne plus répondre.
 # -Ancien essaie un programme de la version 3, comme témoin. Aucun fichier n'est envoyé à Microsoft.
-param([string]$Msi = '', [string]$Ancien = '', [int]$Attente = 240)
+param([string]$Msi = '', [string]$Ancien = '', [int]$Attente = 45)
 $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
 $prog = "$env:ProgramFiles\FiltreWeb\FiltreWeb.exe"; $code = 'essai-' + [guid]::NewGuid().ToString('N').Substring(0, 8); $jeton = 'a' * 48; $session = ''
 $script:echecs = 0
@@ -26,7 +27,12 @@ function Insister([scriptblock]$f, $s = 180) { $fin = (Get-Date).AddSeconds($s);
 $debut = Get-Date
 function Alertes($motif) {
   $l = @(Insister { Get-MpThreatDetection -ErrorAction Stop } | Where-Object { "$($_.Resources)" -match $motif } | ForEach-Object { "$($_.InitialDetectionTime.ToString('u')) $($_.ThreatID) : $($_.Resources -join ' ; ')" })
-  $l += @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1116, 1117; StartTime = $debut } -ErrorAction SilentlyContinue | Where-Object Message -match $motif | ForEach-Object { "journal $($_.Id) : $($_.Message -replace '\s+', ' ')" })
+  $l += @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1116, 1117; StartTime = $debut } -ErrorAction SilentlyContinue | ForEach-Object {
+      $m = $_.Message -replace '\s+', ' '; $c = [regex]::Match($m, 'Name: (.*?) ID: .*? Path: (.*?) Detection Origin: .*? Process Name: (.*?) (Security|Action)')
+      # Ce qui est accusé, pas le programme qui l'a seulement lu. Un message illisible compte, par prudence.
+      if (-not $c.Success) { if ($m -match $motif) { "journal $($_.Id) : $m" } }
+      elseif ($c.Groups[2].Value -match $motif) { "journal $($_.Id) : $($c.Groups[1].Value) dans $($c.Groups[2].Value), vu par $($c.Groups[3].Value)" }
+    })
   return , $l
 }
 $nous = 'FiltreWeb|Filtre web|verification\.exe'
@@ -85,7 +91,8 @@ if (-not $Ancien) {
   Ok 'retiré avec le code' (Attendre 60 { -not (Test-Path $prog) -and -not (Get-Service FiltreWeb -ErrorAction SilentlyContinue) }); Ok "l'icône s'est fermée d'elle-même" (Attendre 20 { -not (Get-Process FiltreWeb -ErrorAction SilentlyContinue) })
 }
 Get-Process FiltreWeb -ErrorAction SilentlyContinue | Where-Object SessionId -ne 0 | Stop-Process -Force -ErrorAction SilentlyContinue
-$l = Alertes $nous; $n = $l.Count; $l | ForEach-Object { Write-Host "      $($_.Substring(0, [Math]::Min(700, $_.Length)))" }
+Alertes '.' | ForEach-Object { $_ } | Where-Object { $_ -notmatch 'essai-avant' } | ForEach-Object { Write-Host "      signalé : $($_.Substring(0, [Math]::Min(400, $_.Length)))" }
+$l = Alertes $nous; $n = $l.Count
 Ok 'Defender surveillait encore à la fin' ((Surveille) -and (Reagit 'essai-apres' 90))
 if ($Ancien) { Write-Host "TEMOIN 3.1.1 : $n détection(s)"; exit 0 }
 Ok 'Defender allumé : aucune détection' ($n -eq 0) "$n"
