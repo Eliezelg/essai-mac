@@ -13,26 +13,45 @@ function Api($methode, $chemin, $corps) {
   try { return Invoke-RestMethod @p } catch { return $null }
 }
 function Repond { $null -ne (Api GET evenements) }
-function Detections { @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object { "$($_.Resources)" -match 'FiltreWeb|Filtre web|verification\.exe' }) }
-function Montrer { Detections | ForEach-Object { Write-Host "      $($_.InitialDetectionTime.ToString('u')) $((Get-MpThreat -ThreatID $_.ThreatID -ErrorAction SilentlyContinue).ThreatName) : $($_.Resources -join ' ; ')" } }
+# Le service de Defender redémarre quand on change ses réglages : on réessaie au lieu de prendre une panne pour un « rien ».
+function Insister([scriptblock]$f, $s = 180) { $fin = (Get-Date).AddSeconds($s); while ($true) { try { return & $f } catch { if ((Get-Date) -gt $fin) { Write-Host "      Defender ne répond pas : $_"; exit 1 }; Start-Sleep 3 } } }
+# Deux sources : la liste de Defender et son journal (1116 : menace vue, 1117 : menace traitée).
+$debut = Get-Date
+function Alertes($motif) {
+  $l = @(Insister { Get-MpThreatDetection -ErrorAction Stop } | Where-Object { "$($_.Resources)" -match $motif } | ForEach-Object { "$($_.InitialDetectionTime.ToString('u')) $($_.ThreatID) : $($_.Resources -join ' ; ')" })
+  $l += @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Windows Defender/Operational'; Id = 1116, 1117; StartTime = $debut } -ErrorAction SilentlyContinue | Where-Object Message -match $motif | ForEach-Object { "journal $($_.Id) : $($_.Message -replace '\s+', ' ')" })
+  return , $l
+}
+$nous = 'FiltreWeb|Filtre web|verification\.exe'
+function Surveille { $e = Insister { Get-MpComputerStatus -ErrorAction Stop }; return $e.AntivirusEnabled -and $e.RealTimeProtectionEnabled -and $e.BehaviorMonitorEnabled -and $e.AMRunningMode -eq 'Normal' }
+# Le fichier d'essai standard des antivirus (eicar.org), sans danger, écrit en deux morceaux.
+function Reagit($nom, $s) {
+  return Attendre $s {
+    $f = "$env:TEMP\$nom.com"
+    try { [IO.File]::WriteAllText($f, 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD' + '-ANTIVIRUS-TEST-FILE!$H+H*'); $null = [IO.File]::ReadAllText($f) } catch { }
+    Start-Sleep 4; $r = (Alertes $nom).Count -gt 0; Remove-Item $f -Force -ErrorAction SilentlyContinue; $r
+  }
+}
 
 Write-Host '== Protection de Defender'
-$p = Get-MpPreference
-foreach ($x in $p.ExclusionPath) { Remove-MpPreference -ExclusionPath $x }
-foreach ($x in $p.ExclusionProcess) { Remove-MpPreference -ExclusionProcess $x }
-foreach ($x in $p.ExclusionExtension) { Remove-MpPreference -ExclusionExtension $x }
-Set-MpPreference -SubmitSamplesConsent NeverSend
-Set-MpPreference -MAPSReporting Advanced -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false -DisableIOAVProtection $false -DisableScriptScanning $false -DisableBlockAtFirstSeen $false
-Update-MpSignature -ErrorAction SilentlyContinue
-$null = Attendre 60 { $e = Get-MpComputerStatus; $e.RealTimeProtectionEnabled -and $e.BehaviorMonitorEnabled }
-$e = Get-MpComputerStatus; $p = Get-MpPreference
-Write-Host "      mode $($e.AMRunningMode), signatures $($e.AntivirusSignatureVersion), nuage $($p.MAPSReporting), envoi d'échantillons $($p.SubmitSamplesConsent), exclusions : $(@($p.ExclusionPath).Count + @($p.ExclusionProcess).Count)"
-Ok 'temps réel et comportement surveillés' ($e.RealTimeProtectionEnabled -and $e.BehaviorMonitorEnabled) "$($e.RealTimeProtectionEnabled), $($e.BehaviorMonitorEnabled)"
-# Le fichier d'essai standard des antivirus (eicar.org), sans danger, écrit en deux morceaux.
-$f = "$env:TEMP\essai-antivirus.com"; [IO.File]::WriteAllText($f, 'X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD' + '-ANTIVIRUS-TEST-FILE!$H+H*')
-$vu = Attendre 45 { @(Get-MpThreatDetection -ErrorAction SilentlyContinue | Where-Object { "$($_.Resources)" -match 'essai-antivirus' }).Count -gt 0 }
-Ok "Defender arrête bien le fichier d'essai" $vu; Remove-Item $f -Force -ErrorAction SilentlyContinue
-if ($script:echecs) { Write-Host 'Defender ne surveille pas : cet essai ne prouverait rien.'; exit 1 }
+$atp = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Advanced Threat Protection'
+if (Test-Path $atp) { Remove-ItemProperty $atp ForceDefenderPassiveMode -ErrorAction SilentlyContinue }
+Start-Service WinDefend -ErrorAction SilentlyContinue
+$p = Insister { Get-MpPreference -ErrorAction Stop }
+Insister { Set-MpPreference -SubmitSamplesConsent NeverSend -ErrorAction Stop }
+foreach ($x in $p.ExclusionPath) { Insister { Remove-MpPreference -ExclusionPath $x -ErrorAction Stop } }
+foreach ($x in $p.ExclusionProcess) { Insister { Remove-MpPreference -ExclusionProcess $x -ErrorAction Stop } }
+foreach ($r in @{ DisableRealtimeMonitoring = $false }, @{ DisableBehaviorMonitoring = $false }, @{ DisableIOAVProtection = $false }, @{ DisableScriptScanning = $false }, @{ DisableIntrusionPreventionSystem = $false }, @{ MAPSReporting = 'Advanced' }, @{ DisableBlockAtFirstSeen = $false }, @{ PUAProtection = 'Enabled' }) { Insister { Set-MpPreference @r -ErrorAction Stop } }
+try { Update-MpSignature -ErrorAction Stop } catch { Write-Host "      signatures : $_" }
+$null = Attendre 120 { Surveille }
+$e = Insister { Get-MpComputerStatus -ErrorAction Stop }; $p = Insister { Get-MpPreference -ErrorAction Stop }
+Write-Host "      mode $($e.AMRunningMode), signatures $($e.AntivirusSignatureVersion), nuage $($p.MAPSReporting), envoi d'échantillons $($p.SubmitSamplesConsent), exclusions « $($p.ExclusionPath) $($p.ExclusionProcess) »"
+Ok 'temps réel et comportement surveillés' (Surveille)
+Ok "Defender arrête bien le fichier d'essai" (Reagit 'essai-avant' 180)
+if ($script:echecs) {
+  Get-WinEvent -LogName 'Microsoft-Windows-Windows Defender/Operational' -MaxEvents 15 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "      $($_.Id) $("$($_.Message)" -replace '\s+', ' ' | ForEach-Object { $_.Substring(0, [Math]::Min(200, $_.Length)) })" }
+  Write-Host 'Defender ne surveille pas : cet essai ne prouverait rien.'; exit 1
+}
 
 Write-Host '== Installation'
 if ($Ancien) { $i = Start-Process $Ancien "installer $jeton" -PassThru; $null = $i.WaitForExit(120000) }
@@ -50,7 +69,7 @@ $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
 foreach ($u in 'https://example.com/', 'https://example.org/') { $c = Start-Process $chrome "--headless=new --no-first-run --user-data-dir=$env:TEMP\d --timeout=15000 --dump-dom $u" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$env:TEMP\d.txt" -RedirectStandardError "$env:TEMP\d.err"; $null = $c.WaitForExit(40000); Write-Host "      $u : $(if ("$(Get-Content "$env:TEMP\d.txt" -Raw)".Contains('Example Domain')) { 'ouvert' } else { 'bloqué' })" }
 Restart-Service FiltreWeb -Force -ErrorAction SilentlyContinue
 $s = (Get-CimInstance Win32_Service -Filter "Name='FiltreWeb'").ProcessId; if ($s) { Stop-Process -Id $s -Force }
-$null = Attendre $Attente { (Detections).Count -gt 0 } # Defender juge parfois après coup
+$null = Attendre $Attente { (Alertes $nous).Count -gt 0 } # Defender juge parfois après coup
 Ok 'le filtre marche encore' ((Test-Path $prog) -and (Repond))
 
 if (-not $Ancien) {
@@ -58,7 +77,8 @@ if (-not $Ancien) {
   $script:session = (Api POST session @{ code = $code }).session; $null = Api POST desinstallation @{ code = $code }
   Ok 'retiré avec le code' (Attendre 60 { -not (Test-Path $prog) -and -not (Get-Service FiltreWeb -ErrorAction SilentlyContinue) }); Start-Sleep 20
 }
-$n = (Detections).Count; Montrer
+$l = Alertes $nous; $n = $l.Count; $l | ForEach-Object { Write-Host "      $($_.Substring(0, [Math]::Min(700, $_.Length)))" }
+Ok 'Defender surveillait encore à la fin' ((Surveille) -and (Reagit 'essai-apres' 90))
 if ($Ancien) { Write-Host "TEMOIN 3.1.1 : $n détection(s)"; exit 0 }
 Ok 'Defender allumé : aucune détection' ($n -eq 0) "$n"
 if ($script:echecs) { exit 1 }

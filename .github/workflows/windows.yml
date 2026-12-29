@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [filtre-windows]
+    paths-ignore: ['essais/defender.ps1', '.github/workflows/defender.yml']
 
 permissions:
   contents: read
