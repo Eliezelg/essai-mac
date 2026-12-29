@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  statuses: write
 
 jobs:
   defender:
@@ -43,6 +44,9 @@ jobs:
       - name: Installation, usage et retrait sous surveillance
         shell: pwsh
         timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MACHINE: ${{ matrix.systeme }} ${{ matrix.version }}
         run: |
           if ('${{ matrix.version }}' -eq 'temoin') { ./actuel/essais/defender.ps1 -Ancien (Resolve-Path sortie/FiltreWeb.exe).Path }
           else { ./essais/defender.ps1 -Msi sortie/FiltreWeb.msi }

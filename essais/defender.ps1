@@ -6,7 +6,15 @@ param([string]$Msi = '', [string]$Ancien = '', [int]$Attente = 45)
 $ErrorActionPreference = 'Continue'; $ProgressPreference = 'SilentlyContinue'
 $prog = "$env:ProgramFiles\FiltreWeb\FiltreWeb.exe"; $code = 'essai-' + [guid]::NewGuid().ToString('N').Substring(0, 8); $jeton = 'a' * 48; $session = ''
 $script:echecs = 0
-function Ok($nom, $vrai, $detail = '') { if (-not $vrai) { $script:echecs++ }; Write-Host "$(if ($vrai) { 'ok   ' } else { 'ECHEC' }) $nom ($detail)" }
+# L'agent de GitHub peut cesser de répondre une fois Defender allumé, et le journal est alors perdu : chaque résultat est
+# aussi publié tout de suite, comme état du commit.
+$script:rang = 0
+function Publier($t, $vrai = $true) {
+  if (-not $env:GH_TOKEN) { return }; $script:rang++
+  $c = @{ state = $(if ($vrai) { 'success' } else { 'failure' }); context = "defender $($env:MACHINE) $('{0:d2}' -f $script:rang)"; description = $t.Substring(0, [Math]::Min(138, $t.Length)) } | ConvertTo-Json
+  try { $null = Invoke-RestMethod -Method POST "https://api.github.com/repos/$($env:GITHUB_REPOSITORY)/statuses/$($env:GITHUB_SHA)" -Headers @{ Authorization = "Bearer $($env:GH_TOKEN)" } -Body ([Text.Encoding]::UTF8.GetBytes($c)) -TimeoutSec 10 } catch { Write-Host "      publication : $_" }
+}
+function Ok($nom, $vrai, $detail = '') { if (-not $vrai) { $script:echecs++ }; $t = "$(if ($vrai) { 'ok   ' } else { 'ECHEC' }) $nom ($detail)"; Write-Host $t; Publier $t $vrai }
 function Attendre($s, [scriptblock]$f) { $fin = (Get-Date).AddSeconds($s); do { if (& $f) { return $true }; Start-Sleep 1 } while ((Get-Date) -lt $fin); return $false }
 function Api($methode, $chemin, $corps) {
   $p = @{ Method = $methode; Uri = "http://127.0.0.1:47811/api/$chemin"; Headers = @{ 'X-Filtre-Web' = '1'; 'X-Filtre-Session' = $script:session }; TimeoutSec = 40; SkipHttpErrorCheck = $true; NoProxy = $true }
@@ -91,9 +99,9 @@ if (-not $Ancien) {
   Ok 'retiré avec le code' (Attendre 60 { -not (Test-Path $prog) -and -not (Get-Service FiltreWeb -ErrorAction SilentlyContinue) }); Ok "l'icône s'est fermée d'elle-même" (Attendre 20 { -not (Get-Process FiltreWeb -ErrorAction SilentlyContinue) })
 }
 Get-Process FiltreWeb -ErrorAction SilentlyContinue | Where-Object SessionId -ne 0 | Stop-Process -Force -ErrorAction SilentlyContinue
-Alertes '.' | ForEach-Object { $_ } | Where-Object { $_ -notmatch 'essai-avant' } | ForEach-Object { Write-Host "      signalé : $($_.Substring(0, [Math]::Min(400, $_.Length)))" }
+Alertes '.' | ForEach-Object { $_ } | Where-Object { $_ -notmatch 'essai-avant' } | ForEach-Object { $t = "signalé : $($_.Substring(0, [Math]::Min(400, $_.Length)))"; Write-Host "      $t"; Publier ($t -replace '\d{4}-\d\d-\d\d ', '') }
 $l = Alertes $nous; $n = $l.Count
 Ok 'Defender surveillait encore à la fin' ((Surveille) -and (Reagit 'essai-apres' 90))
-if ($Ancien) { Write-Host "TEMOIN 3.1.1 : $n détection(s)"; exit 0 }
+if ($Ancien) { Write-Host "TEMOIN 3.1.1 : $n détection(s)"; Publier "TEMOIN 3.1.1 : $n détection(s)"; exit 0 }
 Ok 'Defender allumé : aucune détection' ($n -eq 0) "$n"
 if ($script:echecs) { exit 1 }
