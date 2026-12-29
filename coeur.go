@@ -23,7 +23,7 @@ import (
 	"filtreweb/internal/relais"
 )
 
-const version = "4.0.0"
+const version = "4.1.0"
 
 // systeme est ce qui dépend de Windows.
 type systeme struct {

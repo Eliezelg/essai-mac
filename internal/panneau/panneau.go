@@ -126,6 +126,7 @@ func (p *Panneau) Gestionnaire() http.Handler {
 	route("PUT /api/sites/{id}", true, p.modifierSite)
 	route("DELETE /api/sites/{id}", true, p.retirerSite)
 	route("DELETE /api/journal", true, func(*http.Request) (any, error) { p.Journal.Vider(); return nil, p.Journal.Enregistrer() })
+	route("POST /api/profil", true, p.changerProfil)
 	route("POST /api/masques", true, p.masquer)
 	route("POST /api/pause", true, p.pause)
 	route("DELETE /api/pause", false, p.finPause) // refermer est toujours permis
@@ -386,6 +387,7 @@ func EmpreinteJeton(j string) string {
 func (p *Panneau) installer(q *http.Request) (any, error) {
 	var d struct {
 		Jeton, Code string
+		Profil      string
 		Modeles     []string
 		Sites       []string
 	}
@@ -402,14 +404,14 @@ func (p *Panneau) installer(q *http.Request) (any, error) {
 	if err := coffre.VerifierForme(d.Code); err != nil {
 		return nil, err
 	}
-	var sites []etat.Autorisation
+	profil, ok := regles.ProfilParID(d.Profil)
+	if !ok {
+		return nil, faute("Profil inconnu.")
+	}
 	n := time.Now()
-	for _, id := range d.Modeles {
-		m, ok := regles.ModeleParID(id)
-		if !ok {
-			return nil, faute("Modèle inconnu.")
-		}
-		sites = append(sites, etat.Autorisation{ID: etat.NouvelID(), Nom: m.Nom, Modele: m.ID, Domaines: m.Domaines, Exclusions: m.Exclusions, Ajoute: n})
+	sites, err := etat.SitesDe(d.Modeles, n)
+	if err != nil {
+		return nil, err
 	}
 	for _, s := range d.Sites {
 		if strings.TrimSpace(s) == "" {
@@ -421,7 +423,7 @@ func (p *Panneau) installer(q *http.Request) (any, error) {
 		}
 		sites = append(sites, etat.Autorisation{ID: etat.NouvelID(), Nom: strings.TrimPrefix(r, "="), Domaines: []string{r}, Ajoute: n})
 	}
-	s, err := p.poserCodes(d.Code, func(c *etat.Config) error { c.Sites = sites; return nil })
+	s, err := p.poserCodes(d.Code, func(c *etat.Config) error { c.Profil, c.Sites = profil.ID, sites; return nil })
 	if err != nil {
 		return nil, err
 	}
@@ -454,7 +456,9 @@ func (p *Panneau) etat(q *http.Request) (any, error) {
 	if c.Sites == nil {
 		c.Sites = []etat.Autorisation{}
 	}
+	profil, _ := regles.ProfilParID(c.Profil)
 	r := map[string]any{
+		"profil": profil.ID, "profils": regles.Profils(),
 		"version": p.Version, "installe": !c.Code.Vide(), "actif": c.Actif, "session": session, "sites": c.Sites,
 		"modeles": regles.Modeles, "pause_fin": c.PauseFin, "attente": int(p.Verrou.Attente().Seconds()),
 		"maintenant": time.Now(),
@@ -680,6 +684,19 @@ func (p *Panneau) modifierSite(q *http.Request) (any, error) {
 
 func (p *Panneau) retirerSite(q *http.Request) (any, error) {
 	err := p.Moteur.RetirerSite(q.PathValue("id"))
+	p.apres()
+	return nil, err
+}
+
+func (p *Panneau) changerProfil(q *http.Request) (any, error) {
+	var d struct{ Profil string }
+	if err := lire(q, &d); err != nil {
+		return nil, err
+	}
+	if d.Profil == "" {
+		return nil, faute("Choisis un profil.")
+	}
+	err := p.Moteur.ChangerProfil(d.Profil)
 	p.apres()
 	return nil, err
 }

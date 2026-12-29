@@ -4,6 +4,7 @@ Un filtre pour Windows 10 et 11 : seuls les sites choisis s'ouvrent dans les nav
 
 - **Fenêtre d'autorisation :** quand un site bloqué est à l'écran, une fenêtre propose de l'ouvrir pour 1 heure, 24 heures ou toujours, avec le code.
 - **Fenêtre administrateur :** avec le code, la liste de tout ce qui a été bloqué, y compris en arrière-plan, et des navigateurs coupés d'internet.
+- **Deux profils :** Limoud, et Travail qui y ajoute les outils de travail et la recherche Google. Le profil se choisit à l'installation et se change avec le code ; chacun garde sa liste de sites.
 - **Accès par internet, facultatif :** depuis un téléphone, avec un lien et le code, voir ce qui est bloqué, ouvrir et fermer des sites.
 - **Fermé en cas de panne :** si le filtre est arrêté, tué ou modifié, les navigateurs n'ont plus internet. Windows relance le service s'il tombe en panne.
 

@@ -7,6 +7,44 @@ type Modele struct {
 	Aide       string   `json:"aide"`
 	Domaines   []string `json:"domaines"`
 	Exclusions []string `json:"exclusions,omitempty"`
+	Travail    bool     `json:"-"` // proposé seulement dans le profil Travail
+}
+
+// Profil est un usage de l'ordinateur. Chacun a sa propre liste de sites ; un seul sert à la fois.
+type Profil struct {
+	ID      string   `json:"id"`
+	Nom     string   `json:"nom"`
+	Aide    string   `json:"aide"`
+	Modeles []string `json:"modeles"`
+}
+
+// ProfilParDefaut est aussi celui des installations d'avant les profils.
+const ProfilParDefaut = "limoud"
+
+// Profils : Limoud, et Travail qui y ajoute les outils de travail.
+func Profils() []Profil {
+	l := Profil{ID: ProfilParDefaut, Nom: "Limoud", Aide: "l'essentiel, sans la recherche Google"}
+	t := Profil{ID: "travail", Nom: "Travail", Aide: "les mêmes sites, avec les outils de travail et la recherche Google"}
+	for _, m := range Modeles {
+		if !m.Travail {
+			l.Modeles = append(l.Modeles, m.ID)
+		}
+		t.Modeles = append(t.Modeles, m.ID)
+	}
+	return []Profil{l, t}
+}
+
+// ProfilParID rend le profil demandé ; un identifiant vide vaut le profil par défaut.
+func ProfilParID(id string) (Profil, bool) {
+	if id == "" {
+		id = ProfilParDefaut
+	}
+	for _, p := range Profils() {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return Profil{}, false
 }
 
 // connexionGoogle : la page de connexion. accounts.youtube.com n'y sert qu'à poser la session, aucune vidéo n'y passe.
@@ -64,7 +102,8 @@ func joindre(listes ...[]string) []string {
 	return r
 }
 
-// Modeles : les sites proposés à l'installation. Un fichier modeles_locaux.go, gardé hors du dépôt, peut en ajouter. Aucun n'ouvre www.google.com : cela ouvrirait la recherche Google.
+// Modeles : les sites proposés à l'installation. Un fichier modeles_locaux.go, gardé hors du dépôt, peut en
+// ajouter. Aucun n'ouvre www.google.com, sauf la recherche, réservée au profil Travail.
 var Modeles = []Modele{
 	{
 		ID: "claude", Nom: "Claude", Aide: "claude.ai et l'extension Claude pour Chrome",
@@ -95,6 +134,15 @@ var Modeles = []Modele{
 		ID: "meet", Nom: "Google Meet", Aide: "les appels vidéo, depuis Gmail ou un lien",
 		Domaines:   joindre([]string{"meet.google.com", "=apps.google.com", "=meet.turns.goog", "=workspace.turns.goog"}, connexionGoogle, clientsGoogle),
 		Exclusions: exclusionsGoogle,
+	},
+	{
+		// Les vignettes de la recherche d'images, fermées partout ailleurs, s'ouvrent avec elle.
+		ID: "recherche", Nom: "Recherche Google", Aide: "les résultats et leurs images ; les sites trouvés restent fermés s'ils ne sont pas dans la liste",
+		Domaines: joindre([]string{
+			"=www.google.com", "=google.com", "=www.google.fr", "=google.fr", "=www.google.co.il", "=google.co.il", "=consent.google.com",
+			"=encrypted-tbn0.gstatic.com", "=encrypted-tbn1.gstatic.com", "=encrypted-tbn2.gstatic.com", "=encrypted-tbn3.gstatic.com",
+		}, connexionGoogle),
+		Exclusions: exclusionsGoogle, Travail: true,
 	},
 }
 

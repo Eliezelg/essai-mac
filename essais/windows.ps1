@@ -116,6 +116,10 @@ $e = Api GET verification; $e | ForEach-Object { Ok "contrôle du filtre : $($_.
 Etape 'Navigation'
 Ok 'Chrome ouvre un site de la liste' ((Contenu $chrome $essai).Contains($marque))
 Ok 'Chrome bloque le reste' (-not (Contenu $chrome $autre).Contains($marque))
+$null = Api POST profil @{ profil = 'travail' }; Ok 'profil Travail en service' ($statut -eq 200 -and (Api GET etat).profil -eq 'travail')
+Ok 'Travail a la recherche Google' ([bool]((Api GET etat).sites | Where-Object modele -eq 'recherche'))
+Ok 'un site ajouté dans Limoud est fermé dans Travail' (-not (Contenu $chrome $essai).Contains($marque))
+$null = Api POST profil @{ profil = 'limoud' }; Ok 'Limoud retrouve sa liste' ((Contenu $chrome $essai).Contains($marque))
 Ok 'Edge ouvre un site de la liste' ((Contenu $edge $essai).Contains($marque))
 Ok 'Edge bloque le reste' (-not (Contenu $edge $autre).Contains($marque))
 $f = Firefox $essai; Ok 'Firefox ouvre un site de la liste' ($f -like "page : $marque*") $f

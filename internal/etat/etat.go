@@ -37,15 +37,18 @@ func (a Autorisation) active(n time.Time) bool { return a.Fin == nil || n.Before
 
 // Config est ce qui est enregistré sur le disque.
 type Config struct {
-	Version  int              `json:"version"`
-	Actif    bool             `json:"actif"` // le filtre a été mis en route après l'installation
-	Code     coffre.Empreinte `json:"code"`
-	Secours  coffre.Empreinte `json:"secours"`
-	Sites    []Autorisation   `json:"sites"`
-	Masques  []string         `json:"masques,omitempty"`
-	PauseFin *time.Time       `json:"pause_fin,omitempty"`
-	PortUI   int              `json:"port_interface"`
-	PortMand int              `json:"port_relais"`
+	Version int              `json:"version"`
+	Actif   bool             `json:"actif"` // le filtre a été mis en route après l'installation
+	Code    coffre.Empreinte `json:"code"`
+	Secours coffre.Empreinte `json:"secours"`
+	Sites   []Autorisation   `json:"sites"`
+	Masques []string         `json:"masques,omitempty"`
+	// Profil en service, vide pour le profil par défaut, et les listes de sites des autres, gardées de côté.
+	Profil   string                    `json:"profil,omitempty"`
+	Autres   map[string][]Autorisation `json:"autres_profils,omitempty"`
+	PauseFin *time.Time                `json:"pause_fin,omitempty"`
+	PortUI   int                       `json:"port_interface"`
+	PortMand int                       `json:"port_relais"`
 	// Politiques trouvées avant la nôtre dans les navigateurs, à remettre au moment de désinstaller.
 	Avant map[string]json.RawMessage `json:"politiques_avant,omitempty"`
 	// Personne prévenue par mail quand on touche au filtre.
@@ -477,6 +480,51 @@ func (m *Moteur) ModifierSite(id, nom string, domaines []string) error {
 		if nom = strings.TrimSpace(nom); nom != "" {
 			c.Sites[i].Nom = nom
 		}
+		return nil
+	})
+}
+
+// SitesDe prépare une autorisation sans limite pour chaque modèle.
+func SitesDe(modeles []string, n time.Time) ([]Autorisation, error) {
+	var l []Autorisation
+	for _, id := range modeles {
+		m, ok := regles.ModeleParID(id)
+		if !ok {
+			return nil, errors.New("Modèle inconnu.")
+		}
+		l = append(l, Autorisation{ID: NouvelID(), Nom: m.Nom, Modele: m.ID, Domaines: m.Domaines, Exclusions: m.Exclusions, Ajoute: n})
+	}
+	return l, nil
+}
+
+// ChangerProfil met un autre profil en service. La liste de sites du profil quitté est gardée pour son retour, sauf ses
+// ouvertures temporaires. Un profil jamais employé commence avec ses modèles.
+func (m *Moteur) ChangerProfil(id string) error {
+	p, ok := regles.ProfilParID(id)
+	if !ok {
+		return errors.New("Profil inconnu.")
+	}
+	n := m.Maintenant()
+	return m.Changer(func(c *Config) error {
+		avant, ok := regles.ProfilParID(c.Profil)
+		if ok && avant.ID == p.ID {
+			return nil
+		}
+		sites, connu := c.Autres[p.ID]
+		if !connu {
+			var err error
+			if sites, err = SitesDe(p.Modeles, n); err != nil {
+				return err
+			}
+		}
+		if c.Autres == nil {
+			c.Autres = map[string][]Autorisation{}
+		}
+		delete(c.Autres, p.ID)
+		if ok {
+			c.Autres[avant.ID] = slices.DeleteFunc(c.Sites, func(s Autorisation) bool { return s.Fin != nil })
+		}
+		c.Profil, c.Sites = p.ID, sites
 		return nil
 	})
 }

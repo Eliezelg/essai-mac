@@ -106,6 +106,14 @@
       <h3>État de la protection</h3>
       <ul class="points" id="points" aria-live="polite"></ul>
     </div>
+    <div class="bloc" id="profil">
+      <h3>Profil de cet ordinateur</h3>
+      <p>Chaque profil a sa propre liste de sites, et la garde quand tu passes à l'autre. Les sites que tu ajoutes vont dans le profil en service.</p>
+      <form id="f-profil" class="colonne-form large" novalidate>
+        <ul class="choix" id="pr-liste"></ul>
+        <button class="moyen" id="pr-changer" disabled>Changer de profil</button>
+      </form>
+    </div>
     <div class="bloc" id="distance">
       <h3>Accès par internet</h3>
       <p>Depuis ton téléphone ou un autre ordinateur, tu vois ce qui est bloqué, tu ouvres des sites et tu en fermes. Il faut le lien donné ici, puis ton code. Rien d'autre ne se règle à distance.</p>
@@ -179,6 +187,10 @@
         <p>Il servira à ouvrir un site, à changer les réglages et à désinstaller. Au moins 6 caractères.</p>
         <label>Code<input class="secret" name="code" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
         <label>Code, encore une fois<input class="secret" name="encore" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      </fieldset>
+      <fieldset><legend>Profil de cet ordinateur</legend>
+        <ul class="choix" id="inst-profils"></ul>
+        <p class="note">Tu pourras en changer dans les réglages, avec ton code.</p>
       </fieldset>
       <fieldset><legend>Sites ouverts</legend>
         <ul class="choix" id="inst-modeles"></ul>

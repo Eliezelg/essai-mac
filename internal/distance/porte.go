@@ -327,8 +327,20 @@ func (p *Porte) voir(session string) Reponse {
 	for _, x := range liste(etat["sites"]) {
 		sites = append(sites, garder(x, "id", "nom", "modele", "fin"))
 	}
+	// Seulement ceux du profil en service : les outils de travail ne se proposent pas dans Limoud.
+	permis := map[any]bool{}
+	for _, x := range liste(etat["profils"]) {
+		if x["id"] == etat["profil"] {
+			l, _ := x["modeles"].([]any)
+			for _, id := range l {
+				permis[id] = true
+			}
+		}
+	}
 	for _, x := range liste(etat["modeles"]) {
-		modeles = append(modeles, garder(x, "id", "nom"))
+		if permis[x["id"]] {
+			modeles = append(modeles, garder(x, "id", "nom"))
+		}
 	}
 	r["sites"], r["modeles"] = sites, modeles
 	for _, q := range []string{"journal", "programmes"} {

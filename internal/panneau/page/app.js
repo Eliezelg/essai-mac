@@ -278,11 +278,27 @@ $("d-ouvrir").addEventListener("close", () => {
   if (r === "ok") ouvrir(entier ? l.domaine : l.hote, [entier ? l.domaine : "=" + l.hote], f.duree.value);
 });
 
+// ---- profils ----
+const profil = (id = etat.profil) => etat.profils.find((p) => p.id === id);
+const choixProfil = (p, coche, change) => el("li", {}, el("label", { className: "coche" }, el("input", { type: "radio", name: "profil", value: p.id, checked: coche, onchange: change }), el("span", {}, p.nom, el("small", {}, p.aide))));
+let profilDessine = "";
+function dessinerProfil() {
+  $("t-sites").textContent = `Sites ouverts, profil ${profil().nom}`;
+  if (profilDessine === etat.profil) return; // garder le choix en cours
+  profilDessine = etat.profil; $("pr-changer").disabled = true;
+  $("pr-liste").replaceChildren(...etat.profils.map((p) => choixProfil(p, p.id === etat.profil, () => ($("pr-changer").disabled = $("f-profil").profil.value === etat.profil))));
+}
+$("f-profil").addEventListener("submit", async (ev) => {
+  ev.preventDefault(); const p = profil(ev.target.profil.value);
+  if (p.id === etat.profil || !(await confirmer(`Passer au profil ${p.nom} ?`, `Les sites ouverts deviennent ceux du profil ${p.nom}. Ceux de ${profil().nom} sont gardés pour ton retour, sauf les ouvertures temporaires.`, "Changer de profil"))) return;
+  occupe(ev.submitter, () => agir(() => appel("POST", "profil", { profil: p.id }), `Le profil ${p.nom} est en service.`));
+});
+
 // ---- sites ----
 function dessinerSites() {
   const enEdition = document.querySelector("#sites details[open]");
   if (!enEdition) $("sites").replaceChildren(...(etat.sites.length ? etat.sites.map(ligneSite) : [el("li", { className: "vide" }, "Aucun site ouvert. Ajoute une adresse au-dessus.")]));
-  const manquent = etat.modeles.filter((m) => !etat.sites.some((s) => s.modele === m.id));
+  const manquent = etat.modeles.filter((m) => profil().modeles.includes(m.id) && !etat.sites.some((s) => s.modele === m.id));
   $("modeles").hidden = !manquent.length;
   $("modeles").replaceChildren("Prêts à ouvrir avec leurs adresses annexes :", ...manquent.map((m) => el("button", { type: "button", className: "moyen", onclick: () => agir(() => appel("POST", "sites", { modele: m.id, duree: "toujours" }), `${m.nom} est ouvert.`) }, m.nom)));
 }
@@ -441,14 +457,18 @@ $("di-couper").addEventListener("click", async () => { if (await confirmer("Coup
 // ---- installation ----
 function dessinerInstallation() {
   if ($("inst-modeles").childElementCount) return;
-  $("inst-modeles").replaceChildren(...etat.modeles.map((m) => el("li", {}, el("label", { className: "coche" }, el("input", { type: "checkbox", name: "modele", value: m.id, checked: true }), el("span", {}, m.nom, el("small", {}, m.aide))))));
+  $("inst-profils").replaceChildren(...etat.profils.map((p) => choixProfil(p, p.id === etat.profil, () => proposerSites(p))));
+  proposerSites(profil());
+}
+function proposerSites(p) {
+  $("inst-modeles").replaceChildren(...etat.modeles.filter((m) => p.modeles.includes(m.id)).map((m) => el("li", {}, el("label", { className: "coche" }, el("input", { type: "checkbox", name: "modele", value: m.id, checked: true }), el("span", {}, m.nom, el("small", {}, m.aide))))));
 }
 $("f-inst").addEventListener("submit", (ev) => {
   ev.preventDefault(); const f = ev.target; $("e-inst").textContent = "";
   if (f.code.value !== f.encore.value) { $("e-inst").textContent = "Les deux codes ne sont pas pareils."; f.encore.focus(); return; }
   occupe(ev.submitter, async () => {
     try {
-      const r = await appel("POST", "installation", { jeton, code: f.code.value, modeles: [...f.querySelectorAll("[name=modele]:checked")].map((c) => c.value), sites: f.autres.value.split("\n") });
+      const r = await appel("POST", "installation", { jeton, code: f.code.value, profil: f.profil.value, modeles: [...f.querySelectorAll("[name=modele]:checked")].map((c) => c.value), sites: f.autres.value.split("\n") });
       garderSession(r.session); f.reset(); montrerSecours(r.secours, mettreEnRoute, "Mettre le filtre en route");
     } catch (e) { $("e-inst").textContent = dire(e); }
   });
@@ -469,7 +489,7 @@ async function rafraichir(force) {
     if (!etat.session) journal = programmes = [];
     else if (force || document.body.dataset.vue === "journal" && !document.hidden) [journal, programmes] = await Promise.all([appel("GET", "journal"), appel("GET", "programmes")]);
   } catch (e) { if (!etat) { $("sous-titre").textContent = dire(e); } return; }
-  dessinerPortail(); dessinerInstallation(); dessinerSites(); dessinerApprentissage(); dessinerDistance(); dessinerAlerte(); $("version").textContent = "Filtre web, version " + etat.version;
+  dessinerPortail(); dessinerInstallation(); dessinerProfil(); dessinerSites(); dessinerApprentissage(); dessinerDistance(); dessinerAlerte(); $("version").textContent = "Filtre web, version " + etat.version;
   if (force || !document.activeElement?.closest?.("#registre")) dessinerJournal();
 }
 (async function battre() {

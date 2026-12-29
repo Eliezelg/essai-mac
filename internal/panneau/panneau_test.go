@@ -66,6 +66,56 @@ func (b *banc) installer() string {
 	return r["secours"].(string)
 }
 
+// Le profil se choisit à l'installation et se change avec le code ; chacun garde sa liste, et rien ne passe de l'un à l'autre.
+func TestProfils(t *testing.T) {
+	b := nouveau(t)
+	b.installer() // sans profil demandé : Limoud, avec claude et exemple.com
+	ouvert := func(h string) bool { return b.p.Moteur.Decider(h).Ouvert }
+	etat := func() string { _, r := b.appel("GET", "etat", nil); return r["profil"].(string) }
+	changer := func(id string, attendu int) {
+		t.Helper()
+		if c, r := b.appel("POST", "profil", o{"profil": id}); c != attendu {
+			t.Fatal(id, c, r)
+		}
+	}
+	if etat() != "limoud" || !ouvert("exemple.com") || ouvert("www.google.com") {
+		t.Fatal("Limoud au départ")
+	}
+	b.appel("POST", "sites", o{"domaines": []string{"court.com"}, "duree": "1h"})
+	changer("inconnu", 400)
+	changer("", 400)
+	changer("travail", 200)
+	if etat() != "travail" || !ouvert("www.google.com") || !ouvert("encrypted-tbn0.gstatic.com") || !ouvert("claude.ai") || ouvert("exemple.com") || ouvert("court.com") || ouvert("youtube.com") {
+		t.Fatal("Travail")
+	}
+	b.appel("POST", "sites", o{"domaines": []string{"boulot.com"}, "duree": "toujours"})
+	changer("limoud", 200)
+	if etat() != "limoud" || !ouvert("exemple.com") || ouvert("www.google.com") || ouvert("encrypted-tbn0.gstatic.com") || ouvert("boulot.com") || ouvert("court.com") {
+		t.Fatal("retour à Limoud")
+	}
+	changer("travail", 200)
+	if !ouvert("boulot.com") {
+		t.Fatal("Travail a perdu sa liste")
+	}
+	changer("travail", 200) // déjà en service : rien ne bouge
+	if !ouvert("boulot.com") || len(b.p.Moteur.Lire().Autres) != 1 {
+		t.Fatal("changement sans effet attendu")
+	}
+}
+
+func TestInstallationAvecUnProfil(t *testing.T) {
+	b := nouveau(t)
+	if c, _ := b.appel("POST", "installation", o{"jeton": "jeton", "code": "Grenade-47", "profil": "autre"}); c != 400 {
+		t.Fatal(c)
+	}
+	if c, r := b.appel("POST", "installation", o{"jeton": "jeton", "code": "Grenade-47", "profil": "travail", "modeles": []string{"recherche"}}); c != 200 {
+		t.Fatal(c, r)
+	}
+	if c := b.p.Moteur.Lire(); c.Profil != "travail" || len(c.Sites) != 1 {
+		t.Fatal(c.Profil, c.Sites)
+	}
+}
+
 func TestInstallationReserveeALInstallateur(t *testing.T) {
 	b := nouveau(t)
 	if c, _ := b.appel("POST", "installation", o{"jeton": "autre", "code": "Grenade-47"}); c != 403 {
@@ -96,7 +146,7 @@ func TestToutEstProtege(t *testing.T) {
 			{"POST", "activer", nil}, {"POST", "sites", o{"domaines": []string{"youtube.com"}, "duree": "toujours"}}, {"PUT", "sites/" + id, o{"domaines": []string{"youtube.com"}}},
 			{"DELETE", "sites/" + id, nil}, {"DELETE", "journal", nil}, {"POST", "masques", o{"hote": "a.com", "masque": true}}, {"POST", "pause", o{"minutes": 5}},
 			{"POST", "apprentissage", o{"nom": "x", "minutes": 5}}, {"POST", "apprentissage/garder", o{"nom": "x", "domaines": []string{"a.com"}}}, {"DELETE", "apprentissage?oublier=1", nil},
-			{"POST", "code", o{"ancien": "Grenade-47", "nouveau": "Autre-code-1"}}, {"POST", "secours", nil}, {"POST", "desinstallation", o{"code": "Grenade-47"}},
+			{"POST", "code", o{"ancien": "Grenade-47", "nouveau": "Autre-code-1"}}, {"POST", "secours", nil}, {"POST", "profil", o{"profil": "travail"}}, {"POST", "desinstallation", o{"code": "Grenade-47"}},
 			{"POST", "alerte/demande", o{"relais": "https://exemple.com/#x", "destinataire": "a@exemple.com", "pc": "x"}}, {"POST", "alerte/confirmation", o{"code": "x"}},
 			{"POST", "alerte/essai", nil}, {"DELETE", "alerte", nil},
 			{"GET", "journal", nil}, {"GET", "programmes", nil}, {"POST", "programmes", o{"chemin": `c:\opera\opera.exe`, "duree": "1h"}},
