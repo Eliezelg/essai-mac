@@ -42,20 +42,20 @@ jobs:
           sleep 30; screencapture -x captures/00-apres-reponse.png; cat open.txt; n=$(fenetres); echo "fenêtres après réponse : $n"
           pkill -TERM -x "Heichal HaSefarim"; sleep 5; pkill -KILL -f "Heichal HaSefarim"; killall CoreServicesUIAgent
           [ "$n" -gt 0 ] && echo "logiciel publié ouvert"
-      - name: Mise à jour automatique depuis la 0.10.19
+      - name: Mise à jour automatique depuis la 0.10.20
         continue-on-error: true
         timeout-minutes: 12
         run: |
           set +e
           APP="/Applications/Heichal HaSefarim.app"; rm -rf "$APP" ~/Library/Caches/*heichal* ~/Library/Caches/librairie-desktop-updater
-          curl -sSfL -o v19.zip "https://e-sfarim.com/telechargements/Heichal-HaSefarim-0.10.19-${{ matrix.zip }}.zip"; ditto -xk v19.zip v19; ditto "v19/Heichal HaSefarim.app" "$APP"
+          curl -sSfL -o v20.zip "https://e-sfarim.com/telechargements/Heichal-HaSefarim-0.10.20-${{ matrix.zip }}.zip"; ditto -xk v20.zip v20; ditto "v20/Heichal HaSefarim.app" "$APP"
           v() { /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist"; }; echo "avant $(v)"
           ("$APP/Contents/MacOS/Heichal HaSefarim" > maj.txt 2>&1 &)
           for i in $(seq 1 40); do grep -q "installée à la fermeture" maj.txt && break; sleep 5; done; sleep 25
           perl -e 'alarm 20; exec @ARGV' osascript -e 'tell application "Heichal HaSefarim" to quit' || pkill -TERM -x "Heichal HaSefarim"
-          for i in $(seq 1 24); do [ "$(v)" != 0.10.19 ] && break; sleep 5; done
+          for i in $(seq 1 24); do [ "$(v)" != 0.10.20 ] && break; sleep 5; done
           grep "mise à jour" maj.txt | cut -c1-200; echo "après $(v)"; codesign --verify --deep --strict "$APP" && echo "signature valide après mise à jour"
-          pkill -x "Heichal HaSefarim"; [ "$(v)" != 0.10.19 ]
+          pkill -x "Heichal HaSefarim"; [ "$(v)" != 0.10.20 ]
       - name: Copie d'essai
         run: |
           APP="/Applications/Heichal HaSefarim.app"; rm -rf "$APP" ~/Library/Application\ Support/*eichal* ~/Library/Application\ Support/librairie-desktop
